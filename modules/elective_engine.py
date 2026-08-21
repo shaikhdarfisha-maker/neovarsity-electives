@@ -1,0 +1,215 @@
+"""
+Eligibility engine for Neovarsity Electives.
+
+Important:
+- This module only determines eligibility.
+- It does NOT send forms.
+- It does NOT assign buckets.
+- It fails closed when required information is missing or ambiguous.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Optional
+
+from modules.elective_config import ELECTIVE_CONFIG
+
+
+@dataclass
+class EligibilityResult:
+    eligible: bool
+    status: str
+    program: str
+    track: str
+    reason: str
+    default_bucket: Optional[str] = None
+
+
+def _normalise_program(program: str) -> Optional[str]:
+    value = str(program or "").strip().lower()
+
+    if value in {"academy", "dsml"}:
+        return value
+
+    return None
+
+
+def _normalise_track(program: str, track: str) -> Optional[str]:
+    value = str(track or "").strip().lower()
+
+    if program == "academy":
+        mapping = {
+            "beg": "beginner",
+            "beginner": "beginner",
+            "intermediate": "intermediate",
+            "advanced": "advanced",
+        }
+        return mapping.get(value)
+
+    if program == "dsml":
+        mapping = {
+            "beg": "beginner",
+            "beginner": "beginner",
+            "int/adv": "intermediate_advanced",
+        }
+        return mapping.get(value)
+
+    return None
+
+
+def _get_config_track(program: str, track: str) -> Optional[dict]:
+    if program == "academy":
+        return ELECTIVE_CONFIG["academy"].get(track)
+
+    if program == "dsml":
+        if track == "beginner":
+            return ELECTIVE_CONFIG["dsml"]["beginner"]
+
+        if track == "intermediate_advanced":
+            # DSML Intermediate and Advanced currently use the same buckets.
+            return ELECTIVE_CONFIG["dsml"]["intermediate"]
+
+    return None
+
+
+def _is_completed(value: object) -> bool:
+    return str(value or "").strip().lower() == "completed"
+
+
+def check_eligibility(learner: dict) -> EligibilityResult:
+    """
+    Determine whether one learner is ready for elective selection.
+
+    Core-completion rules:
+
+    Academy:
+      - backend_lld_1
+      - backend_lld_2
+      - backend_lld_3
+
+    DSML:
+      - base_module_completed = 1
+
+    If required information is missing or ambiguous, the learner is sent
+    to manual review rather than being auto-processed.
+    """
+
+    program = _normalise_program(learner.get("_program"))
+
+    if not program:
+        return EligibilityResult(
+            eligible=False,
+            status="NEEDS_REVIEW",
+            program=str(learner.get("_program") or ""),
+            track=str(learner.get("batch_persona") or ""),
+            reason="Unknown or missing program.",
+        )
+
+    raw_track = str(learner.get("batch_persona") or "").strip()
+    track = _normalise_track(program, raw_track)
+
+    if not track:
+        return EligibilityResult(
+            eligible=False,
+            status="NEEDS_REVIEW",
+            program=program,
+            track=raw_track,
+            reason="Unknown or unsupported track.",
+        )
+
+    config = _get_config_track(program, track)
+
+    if not config:
+        return EligibilityResult(
+            eligible=False,
+            status="NEEDS_REVIEW",
+            program=program,
+            track=raw_track,
+            reason="No elective configuration exists for this program/track.",
+        )
+
+    # ---------------------------------------------------------------
+    # DSML core completion
+    # ---------------------------------------------------------------
+
+    if program == "dsml":
+        if "base_module_completed" not in learner:
+            return EligibilityResult(
+                eligible=False,
+                status="NEEDS_REVIEW",
+                program=program,
+                track=raw_track,
+                reason="DSML base_module_completed field is missing.",
+            )
+
+        if learner.get("base_module_completed") != 1:
+            return EligibilityResult(
+                eligible=False,
+                status="NOT_READY",
+                program=program,
+                track=raw_track,
+                reason="DSML base modules are not completed.",
+            )
+
+    # ---------------------------------------------------------------
+    # Academy core completion
+    # ---------------------------------------------------------------
+
+    else:
+        required_modules = [
+            "backend_lld_1",
+            "backend_lld_2",
+            "backend_lld_3",
+        ]
+
+        missing_fields = [
+            module
+            for module in required_modules
+            if module not in learner
+        ]
+
+        if missing_fields:
+            return EligibilityResult(
+                eligible=False,
+                status="NEEDS_REVIEW",
+                program=program,
+                track=raw_track,
+                reason=(
+                    "Required completion fields missing: "
+                    + ", ".join(missing_fields)
+                    + "."
+                ),
+            )
+
+        incomplete_modules = [
+            module
+            for module in required_modules
+            if not _is_completed(learner.get(module))
+        ]
+
+        if incomplete_modules:
+            return EligibilityResult(
+                eligible=False,
+                status="NOT_READY",
+                program=program,
+                track=raw_track,
+                reason=(
+                    "Core modules incomplete: "
+                    + ", ".join(incomplete_modules)
+                    + "."
+                ),
+            )
+
+    # ---------------------------------------------------------------
+    # Eligible
+    # ---------------------------------------------------------------
+
+    return EligibilityResult(
+        eligible=True,
+        status="ELIGIBLE",
+        program=program,
+        track=raw_track,
+        reason="Required core modules are completed.",
+        default_bucket=config.get("default_bucket"),
+    )

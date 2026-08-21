@@ -1,0 +1,225 @@
+"""
+Daily decision engine for the Neovarsity elective 15-day response window.
+
+Given, per learner: when the form was sent (day 0), whether they have responded,
+whether they've already been shifted, their last-reminder date, and today's
+date — decide exactly ONE action for today:
+
+    SHIFT   - learner responded and hasn't been shifted yet -> resolve batch + V2 shift
+    REMIND  - learner hasn't responded and a reminder is due today
+    CLOSE   - 15-day window elapsed with no response -> make NO change (default stays)
+    WAIT    - nothing to do today
+    SKIP    - row can't be evaluated (missing/invalid form_sent_date) -> report
+
+This module is PURE: no Google, no browser, no I/O. It is the testable heart of
+the flow. The daily runner calls decide()/plan_actions() and then performs the
+side effects (send email, do the V2 shift, update the Form Tracking tab).
+
+Rules (see project design):
+  - A NON-RESPONDER is NEVER shifted. On day 15 we CLOSE and leave the default
+    elective on the learner's dashboard untouched.
+  - Reminders go out on alternate days (first at day 2), self-healing across
+    missed job runs by enforcing a >= REMINDER_GAP_DAYS gap since the last one.
+  - A response is honoured whenever detected (any day), unless the row is
+    already in a terminal state.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Optional
+
+WINDOW_DAYS = 15          # day 15 onward with no response -> CLOSE
+FIRST_REMINDER_DAY = 2    # earliest day a reminder may go out
+REMINDER_GAP_DAYS = 2     # minimum days between reminders (alternate-day cadence)
+
+# Statuses that mean the learner is finished — no further action.
+TERMINAL_STATUSES = {"done", "closed", "complete", "completed", "shifted"}
+
+# Decision kinds
+SHIFT = "SHIFT"
+REMIND = "REMIND"
+CLOSE = "CLOSE"
+WAIT = "WAIT"
+SKIP = "SKIP"
+
+
+@dataclass
+class Decision:
+    kind: str
+    reason: str
+    day_number: Optional[int] = None
+
+
+def _parse_date(value: object) -> Optional[date]:
+    """Parse a sheet date cell to a date. Accepts date/datetime or common strings."""
+    if value is None or (isinstance(value, str) and value.strip() == ""):
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = str(value).strip()
+    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%d-%m-%Y", "%d/%m/%Y", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def decide(
+    *,
+    form_sent_date: object,
+    responded: bool,
+    shifted: bool,
+    status: object,
+    last_reminder_date: object,
+    today: date,
+    window_days: int = WINDOW_DAYS,
+    first_reminder_day: int = FIRST_REMINDER_DAY,
+    reminder_gap_days: int = REMINDER_GAP_DAYS,
+) -> Decision:
+    """Decide today's single action for one learner. Pure function."""
+
+    # Already finished — leave it alone.
+    if str(status or "").strip().lower() in TERMINAL_STATUSES:
+        return Decision(WAIT, f"Already terminal (status={status!r}).")
+
+    sent = _parse_date(form_sent_date)
+    if sent is None:
+        return Decision(
+            SKIP,
+            "Missing/invalid form_sent_date — cannot evaluate the window.",
+        )
+
+    day_number = (today - sent).days
+
+    if day_number < 0:
+        return Decision(
+            WAIT,
+            f"Form sent in the future ({sent.isoformat()}); nothing today.",
+            day_number,
+        )
+
+    # A response is honoured whenever we detect it (any day within reason),
+    # as long as we haven't already shifted this learner.
+    if responded:
+        if shifted:
+            return Decision(WAIT, "Responded and already shifted.", day_number)
+        return Decision(SHIFT, "Learner responded — resolve batch and shift.", day_number)
+
+    # Non-responder past the window: CLOSE, make no change.
+    if day_number >= window_days:
+        return Decision(
+            CLOSE,
+            f"Day {day_number} >= {window_days} with no response — "
+            "close, keep default elective (no shift).",
+            day_number,
+        )
+
+    # Non-responder inside the window: is a reminder due today?
+    if day_number >= first_reminder_day:
+        last = _parse_date(last_reminder_date)
+        if last is None:
+            return Decision(
+                REMIND,
+                f"Day {day_number}, no reminder sent yet — first reminder due.",
+                day_number,
+            )
+        days_since_last = (today - last).days
+        if days_since_last >= reminder_gap_days:
+            return Decision(
+                REMIND,
+                f"Day {day_number}, {days_since_last} days since last reminder "
+                f"(>= {reminder_gap_days}) — reminder due.",
+                day_number,
+            )
+        return Decision(
+            WAIT,
+            f"Day {day_number}, only {days_since_last} day(s) since last reminder.",
+            day_number,
+        )
+
+    return Decision(WAIT, f"Day {day_number} — before first reminder day.", day_number)
+
+
+# --------------------------------------------------------------------------- #
+# Row shaping + batch planning (tolerant, but still pure — no network)
+# --------------------------------------------------------------------------- #
+
+def _norm(v: object) -> str:
+    return str(v if v is not None else "").strip().lower()
+
+
+def _truthy(v: object) -> bool:
+    return _norm(v) in {"1", "true", "yes", "y", "done", "shifted", "complete", "completed"}
+
+
+_TRACK_HEADER_ALIASES = {
+    "email": ("email", "learner email", "e-mail"),
+    "form_sent_date": ("form_sent_date", "form sent date", "sent date", "day0", "day 0"),
+    "responded": ("responded", "response received", "has responded"),
+    "shifted": ("shifted", "batch shifted", "shift done"),
+    "last_reminder_date": ("last_reminder_date", "last reminder date", "last reminder"),
+    "status": ("status", "state"),
+}
+
+
+def shape_tracking_row(raw: dict) -> dict:
+    """Flatten a raw Form Tracking record into canonical field names (tolerant headers)."""
+    lowered = {_norm(k): v for k, v in raw.items()}
+    shaped: dict = {}
+    for field_name, aliases in _TRACK_HEADER_ALIASES.items():
+        value = ""
+        for alias in aliases:
+            if alias in lowered and str(lowered[alias]).strip() != "":
+                value = lowered[alias]
+                break
+        shaped[field_name] = value
+    shaped["_raw"] = raw
+    return shaped
+
+
+def plan_actions(
+    rows: list[dict],
+    *,
+    responded_emails: set[str],
+    today: date,
+    window_days: int = WINDOW_DAYS,
+    first_reminder_day: int = FIRST_REMINDER_DAY,
+    reminder_gap_days: int = REMINDER_GAP_DAYS,
+) -> list[tuple[str, Decision]]:
+    """Decide today's action for every tracking row.
+
+    `rows` are shaped rows (from shape_tracking_row). `responded_emails` is the
+    set of lower-cased emails that have a form response (the live source of
+    truth for "responded", not the stored flag). Returns [(email, Decision)].
+    """
+    responded_norm = {e.strip().lower() for e in responded_emails}
+    out: list[tuple[str, Decision]] = []
+    for row in rows:
+        email = _norm(row.get("email"))
+        responded = email in responded_norm or _truthy(row.get("responded"))
+        decision = decide(
+            form_sent_date=row.get("form_sent_date"),
+            responded=responded,
+            shifted=_truthy(row.get("shifted")),
+            status=row.get("status"),
+            last_reminder_date=row.get("last_reminder_date"),
+            today=today,
+            window_days=window_days,
+            first_reminder_day=first_reminder_day,
+            reminder_gap_days=reminder_gap_days,
+        )
+        out.append((row.get("email"), decision))
+    return out
+
+
+def summarize(actions: list[tuple[str, Decision]]) -> dict[str, int]:
+    """Count actions by kind for a quick pre-run summary."""
+    counts: dict[str, int] = {}
+    for _, d in actions:
+        counts[d.kind] = counts.get(d.kind, 0) + 1
+    return counts

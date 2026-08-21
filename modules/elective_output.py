@@ -1,0 +1,173 @@
+"""
+Build the Neovarsity Elective form-eligibility output.
+
+This module:
+- Reads learner data from elective_data.py
+- Checks eligibility using elective_engine.py
+- Gets all configured bucket options for the learner
+- Does NOT recommend a bucket
+- Does NOT assign a bucket
+- Does NOT send forms
+- Does NOT write to Google Sheets
+
+Flow:
+1. Eligible learner receives Google Form.
+2. All configured buckets for their track are shown.
+3. Learner selects a bucket.
+4. Selected bucket is assigned later.
+5. If there is no valid selection, the default bucket is used.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+import os
+from typing import Any
+
+from dotenv import load_dotenv
+from google.oauth2.credentials import Credentials
+from googleapiclient.discovery import build
+
+from modules.elective_response import get_email, get_selected_bucket
+
+from modules.elective_data import get_all_learners
+from modules.elective_engine import check_eligibility
+from modules.elective_bucket import get_bucket_options
+
+
+def _get_form_responses() -> dict[str, dict[str, Any]]:
+    """Fetch Google Form responses once and index them by email."""
+    load_dotenv('.env')
+
+    credentials = Credentials.from_authorized_user_file(
+        'data/oauth_token.json',
+        ['https://www.googleapis.com/auth/forms.responses.readonly'],
+    )
+
+    service = build('forms', 'v1', credentials=credentials)
+    responses = service.forms().responses().list(
+        formId=os.getenv('ELECTIVE_FORM_ID')
+    ).execute().get('responses', [])
+
+    indexed = {}
+    for response in responses:
+        email = get_email(response)
+        if email:
+            indexed[email.strip().lower()] = response
+
+    return indexed
+
+
+def build_output() -> list[dict[str, Any]]:
+    rows = get_all_learners()
+    form_responses = _get_form_responses()
+    output = []
+
+    for learner in rows:
+        eligibility = check_eligibility(learner)
+
+        row = {
+            "email": learner.get("email"),
+            "user_id": learner.get("user_id"),
+            "mentee_id": learner.get("mentee_id"),
+            "program": eligibility.program,
+            "track": eligibility.track,
+            "current_batch": learner.get("current_batch"),
+            "eligibility_status": eligibility.status,
+            "eligibility_reason": eligibility.reason,
+            "available_buckets": None,
+            "default_bucket": eligibility.default_bucket,
+            "selected_bucket": None,
+            "form_status": "NOT_ELIGIBLE",
+            "form_reason": None,
+        }
+
+        if not eligibility.eligible:
+            output.append(row)
+            continue
+
+        bucket_options = get_bucket_options(
+            program=eligibility.program,
+            track=(
+                "beginner"
+                if eligibility.track == "Beg"
+                else "intermediate"
+                if eligibility.track == "Intermediate"
+                else "advanced"
+                if eligibility.track == "Advanced"
+                else "intermediate_advanced"
+                if eligibility.program == "dsml"
+                and eligibility.track == "Int/Adv"
+                else eligibility.track.lower()
+            ),
+            default_bucket=eligibility.default_bucket,
+        )
+
+        response = form_responses.get((row["email"] or "").strip().lower())
+        if response:
+            row["selected_bucket"] = get_selected_bucket(
+                response,
+                program=eligibility.program,
+                track=eligibility.track,
+            )
+
+        row["available_buckets"] = bucket_options.buckets
+        row["default_bucket"] = bucket_options.default_bucket
+        row["form_status"] = bucket_options.status
+        row["form_reason"] = bucket_options.reason
+
+        output.append(row)
+
+    return output
+
+
+def print_summary(rows: list[dict[str, Any]]) -> None:
+    print("=" * 60)
+    print("ELECTIVE FORM ELIGIBILITY DRY RUN")
+    print("=" * 60)
+
+    print(f"Total rows: {len(rows)}")
+
+    print("\nELIGIBILITY:")
+    print(Counter(r["eligibility_status"] for r in rows))
+
+    print("\nFORM STATUS:")
+    print(Counter(r["form_status"] for r in rows))
+
+    print("\nBUCKET OPTIONS:")
+
+    bucket_counts = Counter()
+
+    for row in rows:
+        if row["form_status"] != "FORM_REQUIRED":
+            continue
+
+        for bucket in row["available_buckets"] or []:
+            bucket_counts[
+                (
+                    row["program"],
+                    row["track"],
+                    bucket,
+                )
+            ] += 1
+
+    for key, count in bucket_counts.items():
+        print(key, "=>", count)
+
+    print("\nNEEDS REVIEW:")
+
+    for row in rows:
+        if row["form_status"] == "NEEDS_REVIEW":
+            print(
+                row["email"],
+                "=>",
+                row["program"],
+                row["track"],
+                "|",
+                row["form_reason"],
+            )
+
+
+if __name__ == "__main__":
+    rows = build_output()
+    print_summary(rows)
