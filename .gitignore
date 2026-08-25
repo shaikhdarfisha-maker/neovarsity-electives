@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Environment / secrets — NEVER commit
+.env
+data/service_account.json
+data/service_account.b64
+data/oauth_token.json
+data/oauth_client.json
+data/oauth_token.b64
+data/oauth_client.b64
+
+# Learner PII exports — NEVER commit
+data/*.csv
+data/elective_form_recipients.csv
+data/elective_recommendations.csv
+
+# Misc
+.DS_Store
+logs/*.log
