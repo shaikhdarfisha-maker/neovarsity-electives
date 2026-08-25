@@ -52,7 +52,7 @@ ELECTIVE_CONFIG = {
 
         "advanced": {
             "buckets": {
-                "1": [
+                "A": [
                     "Advance Programming Concepts / Full-stack LLD and Development 1",
                     "Low Level Design / Full-stack LLD and Development 2",
                     "Advance Software Engineering / Full-stack LLD and Development 3",
@@ -60,7 +60,7 @@ ELECTIVE_CONFIG = {
                     "Data Engineering",
                     "Product Management for Software Engineers",
                 ],
-                "2": [
+                "B": [
                     "Data Analytics and Visualisation - Fundamentals",
                     "Data Analytics and Visualisation - Probability and Stats",
                     "Data Analytics and Visualisation - Python Libraries",
@@ -68,54 +68,54 @@ ELECTIVE_CONFIG = {
                     "Data Engineering",
                 ],
             },
-            "default_bucket": "1",
+            "default_bucket": "A",
         },
     },
 
     "dsml": {
         "beginner": {
             "buckets": {
-                "1": [
+                "A": [
                     "Neural Networks",
                     "Computer Vision",
                     "Natural Language Processing",
                 ],
-                "2": [
+                "B": [
                     "Data Engineering",
                     "High Level Design",
                 ],
             },
-            "default_bucket": "1",
+            "default_bucket": "A",
         },
 
         "intermediate": {
             "buckets": {
-                "1": [
+                "A": [
                     "Data Engineering",
                 ],
-                "2": [
+                "B": [
                     "High Level Design",
                     "Product Management for Software Engineers",
                 ],
             },
-            "default_bucket": "2",
+            "default_bucket": "B",
         },
 
         "advanced": {
             "buckets": {
-                "1": [
+                "A": [
                     "Data Engineering",
                 ],
-                "2": [
+                "B": [
                     "High Level Design",
                     "Product Management for Software Engineers",
                 ],
-                "3": [
+                "C": [
                     "Basics of GenAI and AI Agents",
                     "Advanced AI Agents",
                 ],
             },
-            "default_bucket": "3",
+            "default_bucket": "C",
         },
     },
 }
