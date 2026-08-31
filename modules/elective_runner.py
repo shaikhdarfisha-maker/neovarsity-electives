@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Optional
 
-from modules.batch_master import _norm_bucket, resolve_batch
+from modules.batch_master import _norm_bucket, _norm_program, resolve_batch
 from modules.elective_schedule import (
     CLOSE,
     REMIND,
@@ -89,9 +89,20 @@ def _resolve_shift(
             selected_bucket=selected, day_number=decision.day_number,
         )
 
+    # Academy Bucket A splits into Fullstack vs Backend, derived from the
+    # learner's LLD progress. A true tie/zero can't be auto-decided.
+    flavor = learner.get("academy_flavor")
+    if _norm_program(program) == "academy" and _norm_bucket(selected) == "a" and not flavor:
+        return PlanItem(
+            email, SHIFT_BLOCKED,
+            "Responded to Bucket A but Fullstack vs Backend is ambiguous "
+            "(equal/zero LLD progress) — manual review.",
+            selected_bucket=selected, day_number=decision.day_number,
+        )
+
     res = resolve_batch(
         program=program, track=track, intake=intake,
-        bucket=selected, rows=batch_rows,
+        bucket=selected, flavor=flavor, rows=batch_rows,
     )
     if res.ok:
         return PlanItem(
