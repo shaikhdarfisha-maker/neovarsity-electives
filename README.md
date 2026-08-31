@@ -119,18 +119,26 @@ Lookup key: `Program + Persona/Track + Intake + Bucket` → `Batch Name`, where:
 
 ---
 
-## Running (dry-run — no side effects)
+## Running
 
 ```bash
-# Resolve one batch from the Batch Master tab
-python3 -m modules.batch_master academy Intermediate Sep26 B
+# Resolve one batch (Academy Bucket A needs a flavor: fullstack|backend)
+python3 -m modules.batch_master academy Intermediate Sep26 A fullstack
 
-# Health-check the Batch Master tab
+# Health-check the Batch Master tabs
 python3 -m modules.batch_master_validate
 
-# Preview the whole day's plan for an intake (dry-run)
+# Preview the whole day's plan — DRY RUN, nothing sent or written
 python3 -m modules.elective_runner Sep26 2026-09-03
+
+# LIVE: send reminders + write Form Tracking back (cap the send while testing)
+python3 -m modules.elective_runner Sep26 2026-09-03 live 25
 ```
+
+Dry-run is the default. Live mode sends reminder emails and stamps
+`last_reminder_date` / `status=closed` back to the Form Tracking tab; the actual
+V2 shift stays manual in v1 (SHIFT_READY learners are listed as a hand-off).
+Live mode requires the one-time Gmail re-authorization below.
 
 ---
 
@@ -146,6 +154,10 @@ Requires Python 3.9+ and these credentials in `data/` (all git-ignored):
 ```bash
 pip3 install -r requirements.txt
 cp .env.example .env   # then fill in the values
+
+# One-time: grant permission to SEND reminder emails (opens a browser).
+# Sign in as the sending account and click Allow. Preserves Forms access.
+python3 reauth_gmail.py
 ```
 
 See `.env.example` for the required environment variables.
