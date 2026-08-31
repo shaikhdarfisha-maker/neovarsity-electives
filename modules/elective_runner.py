@@ -23,17 +23,24 @@ Safety rules honoured:
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from datetime import date
 from typing import Optional
 
 from modules.batch_master import _norm_bucket, _norm_program, resolve_batch
+from modules.elective_mailer import (
+    DEFAULT_DAILY_CAP,
+    Mailer,
+    messages_for_remind_items,
+)
 from modules.elective_schedule import (
     CLOSE,
     REMIND,
     SHIFT,
     SKIP,
     WAIT,
+    WINDOW_DAYS,
     Decision,
     plan_actions,
     shape_tracking_row,
@@ -228,17 +235,35 @@ def _load_live(intake: str, today: date):
     return tracking_rows, learner_index, responded_emails, batch_rows
 
 
-def run(intake: str, *, today: Optional[date] = None, dry_run: bool = True) -> list[PlanItem]:
-    """Fetch live data, build the plan, print it. Dry-run only for now."""
+def _get_form_url() -> str:
+    """The form's public responder URL (env override, else fetched from the API)."""
+    url = os.getenv("ELECTIVE_FORM_URL", "").strip()
+    if url:
+        return url
+    from modules.elective_form import get_form, get_forms_service
+    return get_form(get_forms_service()).get("responderUri", "")
+
+
+def run(
+    intake: str,
+    *,
+    today: Optional[date] = None,
+    dry_run: bool = True,
+    daily_cap: Optional[int] = None,
+    form_url: Optional[str] = None,
+) -> list[PlanItem]:
+    """Fetch live data, build the day's plan, print it, then handle reminders.
+
+    dry_run=True (default): nothing is sent or written — the mailer composes and
+    reports what it WOULD send, and Form Tracking is left untouched.
+
+    dry_run=False (live): reminders are sent via Gmail (needs gmail.send — run
+    reauth_gmail.py first), and Form Tracking is updated (last_reminder_date for
+    each sent reminder, status=closed for day-15 closures). The actual V2 shift
+    stays MANUAL in v1 — SHIFT_READY learners are listed as a hand-off, not moved.
+    """
     if today is None:
-        raise ValueError(
-            "Pass today=date(...) explicitly (Date.now is intentionally not used here)."
-        )
-    if not dry_run:
-        raise NotImplementedError(
-            "Live mode (send + shift) is not wired yet — Gmail sender and V2 shift "
-            "are the next pieces. Run in dry-run to preview the plan."
-        )
+        raise ValueError("Pass today=date(...) explicitly.")
 
     tracking_rows, learner_index, responded_emails, batch_rows = _load_live(intake, today)
     plan = build_plan(
@@ -250,6 +275,41 @@ def run(intake: str, *, today: Optional[date] = None, dry_run: bool = True) -> l
         today=today,
     )
     print(format_plan(plan, intake=intake, today=today))
+
+    remind = [p for p in plan if p.action == REMIND]
+    close = [p for p in plan if p.action == CLOSE]
+    cap = DEFAULT_DAILY_CAP if daily_cap is None else daily_cap
+
+    messages = messages_for_remind_items(
+        remind, form_url=(form_url or _get_form_url()), window_days=WINDOW_DAYS,
+    )
+    report = Mailer(dry_run=dry_run, daily_cap=cap).send_batch(messages)
+    print()
+    print("REMINDERS:", report.summary())
+
+    if dry_run:
+        print(
+            f"(dry-run) would stamp last_reminder_date on up to {len(remind)} "
+            f"learner(s) and set status=closed on {len(close)}."
+        )
+        return plan
+
+    # LIVE: write back only what actually happened.
+    from modules import form_tracking
+
+    sent = {email for email, status in report.log if status == "SENT"}
+    updates: dict[str, dict[str, str]] = {}
+    for p in remind:
+        if p.email in sent:
+            updates.setdefault(p.email, {})["last_reminder_date"] = today.isoformat()
+    for p in close:
+        updates.setdefault(p.email, {})["status"] = "closed"
+
+    res = form_tracking.apply_updates(updates)
+    note = f"updated {res['updated']} learner row(s), {res['cells']} cell(s)"
+    if res.get("missing"):
+        note += f", {len(res['missing'])} email(s) not found in Form Tracking"
+    print("FORM TRACKING:", note)
     return plan
 
 
@@ -258,10 +318,13 @@ if __name__ == "__main__":
     from datetime import datetime
 
     if len(sys.argv) < 3:
-        print("usage: python3 -m modules.elective_runner <intake> <YYYY-MM-DD>")
-        print("example: python3 -m modules.elective_runner Sep26 2026-09-03")
+        print("usage: python3 -m modules.elective_runner <intake> <YYYY-MM-DD> [live] [cap]")
+        print("  dry-run:  python3 -m modules.elective_runner Sep26 2026-09-03")
+        print("  live:     python3 -m modules.elective_runner Sep26 2026-09-03 live 25")
         raise SystemExit(2)
 
     _intake = sys.argv[1]
     _today = datetime.strptime(sys.argv[2], "%Y-%m-%d").date()
-    run(_intake, today=_today, dry_run=True)
+    _dry = not (len(sys.argv) > 3 and sys.argv[3].lower() in ("live", "send", "go"))
+    _cap = int(sys.argv[4]) if len(sys.argv) > 4 else None
+    run(_intake, today=_today, dry_run=_dry, daily_cap=_cap)

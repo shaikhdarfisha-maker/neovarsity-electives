@@ -1,0 +1,103 @@
+"""
+Form Tracking tab I/O for the elective daily job.
+
+Reads the per-learner window state and writes back only two fields:
+  - last_reminder_date  (after a reminder is sent)
+  - status              (e.g. 'closed' at day 15)
+
+Never touches form_sent_date / responded / email. Write access needs the
+service account to be an Editor on the sheet.
+"""
+
+from __future__ import annotations
+
+import os
+
+import gspread
+from google.oauth2.service_account import Credentials
+
+from modules.batch_master import SHEET_ID, SERVICE_ACCOUNT_FILE
+
+FORM_TRACKING_TAB = os.getenv("FORM_TRACKING_TAB", "Form Tracking")
+
+_READ_SCOPES = ["https://www.googleapis.com/auth/spreadsheets.readonly"]
+_WRITE_SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
+
+# Field -> accepted header spellings (case-insensitive).
+_FIELD_HEADERS = {
+    "email": ("email", "learner email", "e-mail"),
+    "last_reminder_date": ("last_reminder_date", "last reminder date", "last reminder"),
+    "status": ("status", "state"),
+}
+
+
+def _worksheet(write: bool = False):
+    scopes = _WRITE_SCOPES if write else _READ_SCOPES
+    creds = Credentials.from_service_account_file(SERVICE_ACCOUNT_FILE, scopes=scopes)
+    ss = gspread.authorize(creds).open_by_key(SHEET_ID)
+    return ss.worksheet(FORM_TRACKING_TAB)
+
+
+def _col_index(header_lower: list[str], field: str):
+    for name in _FIELD_HEADERS[field]:
+        if name in header_lower:
+            return header_lower.index(name)
+    return None
+
+
+def apply_updates(updates_by_email: dict[str, dict[str, str]]) -> dict:
+    """Write field updates for the given learners.
+
+    updates_by_email: {email: {'last_reminder_date': '2026-08-31', 'status': 'closed'}}
+    Only 'last_reminder_date' and 'status' are writable. Returns a small summary.
+    """
+    updates_by_email = {
+        (e or "").strip().lower(): f for e, f in updates_by_email.items() if e
+    }
+    if not updates_by_email:
+        return {"updated": 0, "cells": 0, "missing": []}
+
+    ws = _worksheet(write=True)
+    values = ws.get_all_values()
+    if not values:
+        return {"updated": 0, "cells": 0, "missing": list(updates_by_email)}
+
+    header_lower = [h.strip().lower() for h in values[0]]
+    email_i = _col_index(header_lower, "email")
+    field_col = {
+        "last_reminder_date": _col_index(header_lower, "last_reminder_date"),
+        "status": _col_index(header_lower, "status"),
+    }
+    if email_i is None:
+        raise ValueError("Form Tracking tab has no 'email' column.")
+
+    # email -> 1-based sheet row
+    row_of: dict[str, int] = {}
+    for r in range(1, len(values)):
+        row = values[r]
+        email = row[email_i].strip().lower() if email_i < len(row) else ""
+        if email:
+            row_of[email] = r + 1
+
+    requests = []
+    updated = 0
+    missing = []
+    for email, fields in updates_by_email.items():
+        rownum = row_of.get(email)
+        if not rownum:
+            missing.append(email)
+            continue
+        wrote_any = False
+        for field, value in fields.items():
+            ci = field_col.get(field)
+            if ci is None:
+                continue
+            a1 = gspread.utils.rowcol_to_a1(rownum, ci + 1)
+            requests.append({"range": a1, "values": [[value]]})
+            wrote_any = True
+        if wrote_any:
+            updated += 1
+
+    if requests:
+        ws.batch_update(requests)
+    return {"updated": updated, "cells": len(requests), "missing": missing}
