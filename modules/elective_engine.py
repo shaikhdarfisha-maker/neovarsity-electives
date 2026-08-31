@@ -213,3 +213,24 @@ def check_eligibility(learner: dict) -> EligibilityResult:
         reason="Required core modules are completed.",
         default_bucket=config.get("default_bucket"),
     )
+
+
+def classify_academy_flavor(learner: dict) -> Optional[str]:
+    """Decide an Academy learner's Bucket-A flavor from LLD progress.
+
+    Compares how many `fullstack_lld_1..4` vs `backend_lld_1..4` modules are
+    "completed": more fullstack -> 'fullstack', more backend -> 'backend',
+    tie or neither -> None (ambiguous; caller must flag for manual review).
+
+    Only meaningful for Academy Bucket A; other buckets/programs ignore it.
+    """
+    def _done(value: object) -> bool:
+        return str(value or "").strip().lower() == "completed"
+
+    backend = sum(_done(learner.get(f"backend_lld_{i}")) for i in range(1, 5))
+    fullstack = sum(_done(learner.get(f"fullstack_lld_{i}")) for i in range(1, 5))
+    if fullstack > backend:
+        return "fullstack"
+    if backend > fullstack:
+        return "backend"
+    return None

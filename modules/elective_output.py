@@ -31,7 +31,7 @@ from googleapiclient.discovery import build
 from modules.elective_response import get_email, get_selected_bucket
 
 from modules.elective_data import get_all_learners
-from modules.elective_engine import check_eligibility
+from modules.elective_engine import check_eligibility, classify_academy_flavor
 from modules.elective_bucket import get_bucket_options
 
 
@@ -78,6 +78,11 @@ def build_output() -> list[dict[str, Any]]:
             "available_buckets": None,
             "default_bucket": eligibility.default_bucket,
             "selected_bucket": None,
+            "academy_flavor": (
+                classify_academy_flavor(learner)
+                if eligibility.program == "academy"
+                else None
+            ),
             "form_status": "NOT_ELIGIBLE",
             "form_reason": None,
         }

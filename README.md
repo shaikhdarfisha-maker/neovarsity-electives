@@ -86,13 +86,28 @@ Key rules:
 
 All tabs live in the one Elective workbook (`ELECTIVE_GOOGLE_SHEET_ID`).
 
-**Batch Master** (append-only — never overwrite/delete historical rows; retire with `Status`):
+**Batch Master** — two per-program tabs, `Academy - Batch Master` and
+`DSML - Batch Master` (append-only — never overwrite/delete historical rows;
+retire a batch by setting `Status` to something other than active).
 
-| Batch ID | Program | Persona/Track | Intake | Bucket | Module Type | Batch Name | Status | Notes |
-|---|---|---|---|---|---|---|---|---|
-| 1 | Academy | Intermediate | Sep26 | B | DAV | NV Acd Sep26 elective bucket B DAV modules | active | |
+Grouped layout: one batch = a **header row** carrying the key fields + Batch
+Name, followed by module rows that leave those columns blank (only the header
+row is read for resolution):
 
-Lookup key: `Program + Persona/Track + Intake + Bucket` → `Batch Name`.
+| Program | Persona/Track | Intake | Bucket | Module Name | Start Date | End Date | Batch Name | Status | Notes |
+|---|---|---|---|---|---|---|---|---|---|
+| Academy | Beginner/Intermediate - Fullstack | Sep26 | A | Web Platform Foundations… | 16 Sep 2026… | | Nv academy Sep26 elective bucket A Complete Full-stack | active | |
+| | | | | JavaScript Runtime Systems… | 9 Oct 2026… | | | | |
+
+Lookup key: `Program + Persona/Track + Intake + Bucket` → `Batch Name`, where:
+- **Persona/Track** may list several base tracks (`Beginner/Intermediate`,
+  `Intermediate/Advanced`); a learner matches if their track is one of them.
+- **Academy Bucket A** additionally splits **Fullstack vs Backend** (in the
+  track label, e.g. `Advanced - Backend`). The learner's flavor is derived from
+  their data — more completed `fullstack_lld_*` → Fullstack, more
+  `backend_lld_*` → Backend, a tie/zero → flagged for manual review. Other
+  buckets/programs ignore flavor.
+- `Start Date` / `End Date` are for your reference only — resolution ignores them.
 
 **Form Tracking** (one row per learner):
 
