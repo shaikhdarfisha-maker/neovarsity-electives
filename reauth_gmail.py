@@ -1,15 +1,15 @@
 """
-One-time Gmail re-authorization for the elective reminder sender.
+One-time Gmail authorization for the elective reminder SENDER.
 
-Run this ONCE (and again only if the token is revoked) to grant permission to
-SEND email, in addition to the Forms permissions already used. It opens a
-browser, you sign in as the sending account (onlineprogram@scaler.com) and click
-"Allow", and it saves the refreshed token to data/oauth_token.json.
+Reminders are sent by whichever Google account authorizes this token, so run
+this signed in as the account you want reminders to come FROM
+(darfisha.shaikh@scaler.com). It requests only the gmail.send permission and
+saves a SEPARATE token (data/gmail_token.json), leaving the Forms token
+(data/oauth_token.json, used to read responses) untouched.
 
     python3 reauth_gmail.py
 
-Nothing is emailed by this script — it only grants the permission. The existing
-Forms/Drive permissions are preserved so response-reading keeps working.
+Nothing is emailed by this script — it only grants the send permission.
 """
 
 from __future__ import annotations
@@ -19,17 +19,13 @@ from pathlib import Path
 
 from google_auth_oauthlib.flow import InstalledAppFlow
 
-# Existing scopes + gmail.send. We re-request ALL of them so the new token keeps
-# Forms/Drive access (dropping them would break response reading / form editing).
-SCOPES = [
-    "https://www.googleapis.com/auth/forms.body",
-    "https://www.googleapis.com/auth/drive.file",
-    "https://www.googleapis.com/auth/forms.responses.readonly",
-    "https://www.googleapis.com/auth/gmail.send",
-]
+# Only the send permission — kept in its own token so the sending identity is
+# independent of the Forms-reading identity.
+SCOPES = ["https://www.googleapis.com/auth/gmail.send"]
 
 CLIENT_SECRETS = os.getenv("GOOGLE_OAUTH_CLIENT", "data/oauth_client.json")
-TOKEN_PATH = os.getenv("GOOGLE_OAUTH_TOKEN", "data/oauth_token.json")
+TOKEN_PATH = os.getenv("GMAIL_OAUTH_TOKEN", "data/gmail_token.json")
+SENDER_HINT = os.getenv("GMAIL_SENDER", "darfisha.shaikh@scaler.com")
 
 
 def main() -> None:
@@ -38,11 +34,12 @@ def main() -> None:
         raise SystemExit(f"OAuth client file not found: {client_path}")
 
     print("=" * 60)
-    print("Gmail re-authorization for elective reminders")
+    print("Gmail authorization for elective reminders")
     print("=" * 60)
     print("A browser window will open. Sign in as the SENDING account")
-    print("(e.g. onlineprogram@scaler.com) and click 'Allow'.")
-    print("Permissions requested: read form responses, send email.")
+    print(f"({SENDER_HINT}) and click 'Allow'.")
+    print("Permission requested: send email (gmail.send).")
+    print(f"Saves to: {TOKEN_PATH}")
     print("-" * 60)
 
     flow = InstalledAppFlow.from_client_secrets_file(str(client_path), SCOPES)
