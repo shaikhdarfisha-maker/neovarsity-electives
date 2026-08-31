@@ -10,6 +10,7 @@ data/service_account.json
 data/service_account.b64
 data/oauth_token.json
 data/oauth_client.json
+data/gmail_token.json
 data/oauth_token.b64
 data/oauth_client.b64
 

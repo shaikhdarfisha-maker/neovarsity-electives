@@ -27,8 +27,15 @@ from email.mime.text import MIMEText
 from pathlib import Path
 from typing import Optional
 
+from dotenv import load_dotenv
+
+load_dotenv()
+
 GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
-OAUTH_TOKEN = os.getenv("GOOGLE_OAUTH_TOKEN", "data/oauth_token.json")
+# Separate token for the sending identity (independent of the Forms token).
+OAUTH_TOKEN = os.getenv("GMAIL_OAUTH_TOKEN", "data/gmail_token.json")
+# Optional explicit From header; if unset, Gmail uses the authenticated account.
+DEFAULT_SENDER = os.getenv("GMAIL_SENDER") or None
 
 # Workspace accounts allow ~2000/day; stay under it by default.
 DEFAULT_DAILY_CAP = int(os.getenv("GMAIL_DAILY_CAP", "1500"))
@@ -120,7 +127,8 @@ class Mailer:
         self.dry_run = dry_run
         self.daily_cap = daily_cap
         self.throttle_seconds = throttle_seconds
-        self.sender = sender  # None -> Gmail uses the authenticated user
+        # Explicit From; falls back to GMAIL_SENDER, else the authenticated account.
+        self.sender = sender if sender is not None else (os.getenv("GMAIL_SENDER") or DEFAULT_SENDER)
         self._service = None  # lazily built only for live sends
 
     # -- live Gmail service (only touched when dry_run=False) ------------- #
