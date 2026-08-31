@@ -1,20 +1,22 @@
 """
 Batch Master validator for Neovarsity Electives.
 
-READ-ONLY sanity check you run before an elective batch run. It flags problems
-that would otherwise cause a silent wrong-batch or a mid-run STOP:
+READ-ONLY sanity check you run before an elective batch run, updated for the
+two-tab grouped structure (Academy / DSML) with combined tracks and the
+Academy Bucket-A Fullstack/Backend split.
 
-  ERROR   - an active row is missing a required field (program/track/intake/
+Flags:
+  ERROR   - an active batch is missing a required field (program/track/intake/
             bucket/batch name)
-  ERROR   - two or more active rows share one lookup key (would resolve to
-            AMBIGUOUS and STOP at runtime — see resolve_batch)
-  WARNING - unknown program, or a track/bucket not present in ELECTIVE_CONFIG
-            for that program (likely a typo)
-  WARNING - an active row has a blank Status (it still counts as active, but
-            being explicit is safer)
+  ERROR   - two active batches would both match some learner (same program +
+            intake + bucket + flavor, with overlapping base tracks) -> AMBIGUOUS
+  WARNING - unknown program, an unparseable track, or a bucket not configured
+            for that track in ELECTIVE_CONFIG
+  WARNING - an Academy Bucket-A batch that doesn't specify Fullstack or Backend
+  WARNING - an active batch with a blank Status
 
 Valid programs / tracks / buckets are derived from ELECTIVE_CONFIG, so this
-stays in sync automatically when the config changes — no second list to keep.
+stays in sync when the config changes.
 
 Run:
     python3 -m modules.batch_master_validate
@@ -27,12 +29,13 @@ from dataclasses import dataclass
 
 from modules.elective_config import ELECTIVE_CONFIG
 from modules.batch_master import (
+    _flavor_of,
     _is_active,
     _norm,
     _norm_bucket,
     _norm_intake,
     _norm_program,
-    _norm_track,
+    _track_base_set,
     get_batch_master_rows,
 )
 
@@ -40,37 +43,31 @@ from modules.batch_master import (
 @dataclass
 class Issue:
     severity: str  # "ERROR" | "WARNING"
-    row_index: int  # 1-based data row (row 2 in the sheet = index 1), 0 = whole sheet
+    label: str     # human-readable identity of the batch (or "" for sheet-wide)
     message: str
 
 
 # --------------------------------------------------------------------------- #
-# Valid (program, canonical-track) -> set of valid normalised bucket tokens,
-# built straight from ELECTIVE_CONFIG so there's no second source of truth.
+# Valid buckets per (program, base-track) from ELECTIVE_CONFIG.
+# DSML Intermediate and Advanced both use the dsml "intermediate" config
+# (the pipeline collapses Int/Adv), so both map to those buckets.
 # --------------------------------------------------------------------------- #
 
 def _build_valid_buckets() -> dict[tuple[str, str], set[str]]:
     valid: dict[tuple[str, str], set[str]] = {}
-
     for track in ("beginner", "intermediate", "advanced"):
         cfg = ELECTIVE_CONFIG.get("academy", {}).get(track)
         if cfg:
-            valid[("academy", track)] = {
-                _norm_bucket(b) for b in cfg.get("buckets", {})
-            }
+            valid[("academy", track)] = {_norm_bucket(b) for b in cfg.get("buckets", {})}
 
-    # DSML: pipeline collapses Intermediate/Advanced into one track that uses
-    # the dsml "intermediate" config (see elective_engine._get_config_track).
     beg = ELECTIVE_CONFIG.get("dsml", {}).get("beginner")
     if beg:
         valid[("dsml", "beginner")] = {_norm_bucket(b) for b in beg.get("buckets", {})}
-
-    int_cfg = ELECTIVE_CONFIG.get("dsml", {}).get("intermediate")
-    if int_cfg:
-        valid[("dsml", "intermediate_advanced")] = {
-            _norm_bucket(b) for b in int_cfg.get("buckets", {})
-        }
-
+    intr = ELECTIVE_CONFIG.get("dsml", {}).get("intermediate")
+    if intr:
+        buckets = {_norm_bucket(b) for b in intr.get("buckets", {})}
+        valid[("dsml", "intermediate")] = buckets
+        valid[("dsml", "advanced")] = buckets  # Int/Adv shares the config
     return valid
 
 
@@ -78,23 +75,29 @@ _VALID_BUCKETS = _build_valid_buckets()
 _VALID_PROGRAMS = {"academy", "dsml"}
 
 
+def _label(row: dict) -> str:
+    return (
+        f"{row.get('program','')}/{row.get('track','')}/{row.get('intake','')}"
+        f"/bkt {row.get('bucket','')} [{row.get('batch_name','')}]"
+    )
+
+
 # --------------------------------------------------------------------------- #
 # Pure validation (no network — unit-testable)
 # --------------------------------------------------------------------------- #
 
 def validate_rows(rows: list[dict]) -> list[Issue]:
-    """Validate shaped Batch Master rows (from batch_master._shape_row).
-
-    Returns issues in row order, ERRORs and WARNINGs interleaved by row, with
-    cross-row duplicate-key issues appended at the end.
-    """
+    """Validate shaped Batch Master header rows (from get_batch_master_rows)."""
     issues: list[Issue] = []
 
-    # key -> list of 1-based row indexes (active, named rows only)
-    active_keys: dict[tuple, list[int]] = defaultdict(list)
+    # (program, intake, bucket, flavor) -> list of (label, base_track_set) for
+    # active, named rows — used to detect overlapping matches.
+    groups: dict[tuple, list[tuple[str, frozenset]]] = defaultdict(list)
 
-    for i, row in enumerate(rows, start=1):
-        active = _is_active(row)
+    for row in rows:
+        if not _is_active(row):
+            continue
+        label = _label(row)
 
         program_raw = row.get("program")
         track_raw = row.get("track")
@@ -103,97 +106,86 @@ def validate_rows(rows: list[dict]) -> list[Issue]:
         name_raw = row.get("batch_name")
 
         program = _norm_program(program_raw)
-        track = _norm_track(track_raw)
+        bases = _track_base_set(track_raw)
+        flavor = _flavor_of(track_raw)
 
-        # Required-field checks apply to active rows (historical rows may be
-        # partially filled and are intentionally left alone).
-        if active:
-            missing = [
-                label
-                for label, val in (
-                    ("Program", program_raw),
-                    ("Persona/Track", track_raw),
-                    ("Intake", intake_raw),
-                    ("Bucket", bucket_raw),
-                    ("Batch Name", name_raw),
-                )
-                if _norm(val) == ""
-            ]
-            if missing:
-                issues.append(Issue(
-                    "ERROR", i,
-                    f"Active row missing required field(s): {', '.join(missing)}.",
-                ))
+        # Required fields
+        missing = [
+            lbl for lbl, val in (
+                ("Program", program_raw), ("Persona/Track", track_raw),
+                ("Intake", intake_raw), ("Bucket", bucket_raw), ("Batch Name", name_raw),
+            ) if _norm(val) == ""
+        ]
+        if missing:
+            issues.append(Issue("ERROR", label,
+                f"Missing required field(s): {', '.join(missing)}."))
 
-            if _norm(row.get("status")) == "":
-                issues.append(Issue(
-                    "WARNING", i,
-                    "Blank Status — treated as active. Set it to 'active' explicitly.",
-                ))
+        if _norm(row.get("status")) == "":
+            issues.append(Issue("WARNING", label,
+                "Blank Status — treated as active. Set it to 'active' explicitly."))
 
-            # Program / track / bucket sanity against ELECTIVE_CONFIG.
-            if _norm(program_raw) != "" and program not in _VALID_PROGRAMS:
-                issues.append(Issue(
-                    "WARNING", i,
-                    f"Unknown Program {program_raw!r} (expected Academy or DSML).",
-                ))
-            elif _norm(track_raw) != "":
-                if (program, track) not in _VALID_BUCKETS:
-                    issues.append(Issue(
-                        "WARNING", i,
-                        f"Track {track_raw!r} is not configured for program "
-                        f"{program_raw!r}.",
-                    ))
-                elif _norm(bucket_raw) != "" and \
-                        _norm_bucket(bucket_raw) not in _VALID_BUCKETS[(program, track)]:
-                    valid = sorted(_VALID_BUCKETS[(program, track)])
-                    issues.append(Issue(
-                        "WARNING", i,
+        # Program / track / bucket sanity
+        if _norm(program_raw) != "" and program not in _VALID_PROGRAMS:
+            issues.append(Issue("WARNING", label,
+                f"Unknown Program {program_raw!r} (expected Academy or DSML)."))
+        elif _norm(track_raw) != "":
+            if not bases:
+                issues.append(Issue("WARNING", label,
+                    f"Could not read any base track (Beginner/Intermediate/Advanced) "
+                    f"from {track_raw!r}."))
+            elif _norm(bucket_raw) != "":
+                allowed = set()
+                for b in bases:
+                    allowed |= _VALID_BUCKETS.get((program, b), set())
+                if _norm_bucket(bucket_raw) not in allowed:
+                    issues.append(Issue("WARNING", label,
                         f"Bucket {bucket_raw!r} is not configured for "
-                        f"{program_raw}/{track_raw} (configured: {valid}).",
-                    ))
+                        f"{program_raw}/{track_raw} (configured: {sorted(allowed)})."))
 
-            # Only rows that could actually resolve contribute to a key clash.
-            if _norm(name_raw) != "" and not missing:
-                key = (program, track, _norm_intake(intake_raw), _norm_bucket(bucket_raw))
-                active_keys[key].append(i)
+        # Academy Bucket A must declare Fullstack or Backend
+        if program == "academy" and _norm_bucket(bucket_raw) == "a" and flavor is None:
+            issues.append(Issue("WARNING", label,
+                "Academy Bucket A batch should specify Fullstack or Backend in the "
+                "Persona/Track (e.g. 'Advanced - Backend')."))
 
-    # Cross-row: duplicate active lookup keys -> would be AMBIGUOUS at runtime.
-    for key, indexes in active_keys.items():
-        if len(indexes) > 1:
-            program, track, intake, bucket = key
-            sheet_rows = [idx + 1 for idx in indexes]  # +1: header is row 1
-            issues.append(Issue(
-                "ERROR", 0,
-                f"Duplicate active key program={program}, track={track}, "
-                f"intake={intake}, bucket={bucket} on sheet rows {sheet_rows} — "
-                "resolution would STOP as AMBIGUOUS. Deactivate the stale row(s).",
-            ))
+        # Collect for overlap detection (only fully-specified, named rows)
+        if _norm(name_raw) != "" and not missing and bases:
+            key = (program, _norm_intake(intake_raw), _norm_bucket(bucket_raw), flavor)
+            groups[key].append((label, frozenset(bases)))
+
+    # Cross-row: within one (program, intake, bucket, flavor), any two rows whose
+    # base-track sets overlap would both match a learner -> AMBIGUOUS.
+    for (program, intake, bucket, flavor), members in groups.items():
+        for i in range(len(members)):
+            for j in range(i + 1, len(members)):
+                if members[i][1] & members[j][1]:
+                    issues.append(Issue("ERROR", "",
+                        f"Two active batches overlap for program={program}, "
+                        f"intake={intake}, bucket={bucket}"
+                        + (f", flavor={flavor}" if flavor else "")
+                        + f" — a learner would match both, resolving AMBIGUOUS:\n"
+                        f"       - {members[i][0]}\n       - {members[j][0]}"))
 
     return issues
 
 
 def format_report(rows: list[dict], issues: list[Issue]) -> str:
-    active = sum(1 for r in rows if _is_active(r))
     lines = [
-        "=" * 60,
+        "=" * 64,
         "BATCH MASTER VALIDATION",
-        "=" * 60,
-        f"Total rows: {len(rows)}   Active: {active}   Inactive/historical: {len(rows) - active}",
+        "=" * 64,
+        f"Active batches: {sum(1 for r in rows if _is_active(r))}   "
+        f"(total header rows read: {len(rows)})",
     ]
-
-    counts = Counter(iss.severity for iss in issues)
+    counts = Counter(i.severity for i in issues)
     lines.append(f"Issues: {counts.get('ERROR', 0)} error(s), {counts.get('WARNING', 0)} warning(s)")
     lines.append("")
-
     if not issues:
         lines.append("OK — no problems found.")
         return "\n".join(lines)
-
     for iss in issues:
-        where = "sheet-wide" if iss.row_index == 0 else f"row {iss.row_index + 1}"  # +1: header is row 1
-        lines.append(f"[{iss.severity}] ({where}) {iss.message}")
-
+        where = f" ({iss.label})" if iss.label else " (sheet-wide)"
+        lines.append(f"[{iss.severity}]{where} {iss.message}")
     return "\n".join(lines)
 
 
@@ -201,5 +193,4 @@ if __name__ == "__main__":
     _rows = get_batch_master_rows()
     _issues = validate_rows(_rows)
     print(format_report(_rows, _issues))
-    # Non-zero exit if any ERROR, so this can gate a run in a script/CI.
     raise SystemExit(1 if any(i.severity == "ERROR" for i in _issues) else 0)
