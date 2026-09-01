@@ -35,7 +35,8 @@ FIRST_REMINDER_DAY = 2    # earliest day a reminder may go out
 REMINDER_GAP_DAYS = 2     # minimum days between reminders (alternate-day cadence)
 
 # Statuses that mean the learner is finished — no further action.
-TERMINAL_STATUSES = {"done", "closed", "complete", "completed", "shifted"}
+# 'no_change' = responded but chose their default bucket (already on it).
+TERMINAL_STATUSES = {"done", "closed", "complete", "completed", "shifted", "no_change"}
 
 # Decision kinds
 SHIFT = "SHIFT"
