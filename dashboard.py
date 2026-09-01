@@ -31,6 +31,7 @@ from modules.elective_runner import (
     build_plan,
 )
 from modules.elective_schedule import CLOSE, REMIND, SKIP, WAIT
+from modules.elective_output import get_response_dates
 
 INTAKE = os.getenv("ELECTIVE_INTAKE", "Sep26")
 
@@ -110,9 +111,13 @@ def load(intake: str, today_iso: str) -> dict:
         for p in plan if p.action == SHIFT_BLOCKED
     ]
 
+    # Responses per day (submission timestamps from the Form)
+    responses_by_date = sorted(Counter(get_response_dates()).items())
+
     return {
         "total": len(learners),
         "eligible": len(eligible),
+        "responses_by_date": responses_by_date,
         "not_ready": sum(1 for r in learners if r.get("eligibility_status") == "NOT_READY"),
         "excluded": fs("EXCLUDED"),
         "invited": invited,
@@ -186,6 +191,27 @@ if d["buckets"]:
     st.bar_chart(chart)
 else:
     st.info("No bucket choices recorded yet.")
+
+# --- Responses over time ---
+st.subheader("Responses over time")
+if d["responses_by_date"]:
+    rdf = pd.DataFrame(d["responses_by_date"], columns=["Date", "Responses"])
+    rdf["Date"] = pd.to_datetime(rdf["Date"])
+    rdf = rdf.set_index("Date").sort_index()
+    # Fill missing days (0) through today so the timeline is continuous.
+    full = pd.date_range(rdf.index.min(), pd.Timestamp(date.today()))
+    rdf = rdf.reindex(full, fill_value=0)
+    rdf.index.name = "Date"
+    rdf["Cumulative"] = rdf["Responses"].cumsum()
+    lc, rc = st.columns(2)
+    with lc:
+        st.caption("Responses per day")
+        st.bar_chart(rdf["Responses"])
+    with rc:
+        st.caption("Cumulative responses")
+        st.line_chart(rdf["Cumulative"])
+else:
+    st.info("No responses yet.")
 
 # --- Action queue ---
 st.subheader("Action queue")
