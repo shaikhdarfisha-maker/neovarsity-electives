@@ -314,7 +314,23 @@ with operations:
         "selected_bucket": "Chose bucket", "resolved_batch": "Move to batch",
         "move_before": "Move before",
     })
-    st.dataframe(ready, width="stretch", hide_index=True)
+    st.caption("Move-before urgency:  🔴 due ≤7 days   🟠 ≤14 days   🟢 later   ⚪ to be announced")
+
+    def _move_color(v):
+        if not isinstance(v, str) or v == "date TBA":
+            return "background-color:#F1F5F9;color:#64748B"
+        try:
+            days = (pd.to_datetime(v).date() - date.today()).days
+        except Exception:
+            return ""
+        if days <= 7:
+            return "background-color:#FEE2E2;color:#991B1B;font-weight:600"   # red
+        if days <= 14:
+            return "background-color:#FEF3C7;color:#92400E"                   # amber
+        return "background-color:#DCFCE7;color:#166534"                       # green
+
+    st.dataframe(ready.style.map(_move_color, subset=["Move before"]),
+                 width="stretch", hide_index=True)
     if not ready.empty:
         st.download_button("⬇ Download this list (CSV)", ready.to_csv(index=False),
                            "responders_to_move.csv", "text/csv")
@@ -322,4 +338,5 @@ with operations:
     st.subheader("Needs attention — manual review")
     blocked = f[f["action"] == SHIFT_BLOCKED][["email", "selected_bucket", "reason"]]
     blocked = blocked.rename(columns={"email": "Email", "selected_bucket": "Bucket", "reason": "Reason"})
-    st.dataframe(blocked, width="stretch", hide_index=True)
+    st.dataframe(blocked.style.set_properties(**{"background-color": "#FEF2F2", "color": "#991B1B"}),
+                 width="stretch", hide_index=True)
