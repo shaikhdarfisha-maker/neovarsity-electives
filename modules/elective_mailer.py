@@ -82,25 +82,42 @@ def build_reminder_message(
     days_left: Optional[int] = None,
     learner_name: Optional[str] = None,
     subject: str = DEFAULT_SUBJECT,
+    schedule_text: Optional[str] = None,
 ) -> Message:
-    """Compose one plain-text reminder. Pure — safe to unit test."""
+    """Compose one plain-text reminder. Pure — safe to unit test.
+
+    `schedule_text`, if given, is the learner's own program+persona bucket
+    schedule (from modules.schedule.schedule_for_learner).
+    """
     greeting = f"Hi {learner_name}," if learner_name else "Hi,"
 
     if days_left is not None and days_left > 0:
         deadline_line = (
             f"You have {days_left} day(s) left to make your selection. "
+            "Note: once you submit, your bucket choice is FINAL and cannot be changed. "
             "If you don't respond in time, your current default elective stays as is."
         )
     else:
         deadline_line = (
-            "Please make your selection soon. If you don't respond in time, "
-            "your current default elective stays as is."
+            "Please make your selection soon. Once you submit, your bucket choice is "
+            "FINAL and cannot be changed. If you don't respond in time, your current "
+            "default elective stays as is."
+        )
+
+    schedule_block = ""
+    if schedule_text and schedule_text.strip():
+        schedule_block = (
+            "Your elective bucket options and module schedule:\n"
+            "------------------------------------------------\n"
+            f"{schedule_text.strip()}\n"
+            "------------------------------------------------\n\n"
         )
 
     body = (
         f"{greeting}\n\n"
         "This is a reminder to choose your elective bucket for the upcoming "
         "Neovarsity term.\n\n"
+        f"{schedule_block}"
         f"Please fill out the form here:\n{form_url}\n\n"
         f"{deadline_line}\n\n"
         "Thanks,\n"

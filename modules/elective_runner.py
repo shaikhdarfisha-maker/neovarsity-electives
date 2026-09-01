@@ -32,8 +32,9 @@ from modules.batch_master import _norm_bucket, _norm_program, resolve_batch
 from modules.elective_mailer import (
     DEFAULT_DAILY_CAP,
     Mailer,
-    messages_for_remind_items,
+    build_reminder_message,
 )
+from modules.schedule import get_batches_with_modules, schedule_for_learner
 from modules.elective_schedule import (
     CLOSE,
     HANDED_OFF,
@@ -309,9 +310,22 @@ def run(
     on_default = [p for p in plan if p.action == ON_DEFAULT]
     cap = DEFAULT_DAILY_CAP if daily_cap is None else daily_cap
 
-    messages = messages_for_remind_items(
-        remind, form_url=(form_url or _get_form_url()), window_days=WINDOW_DAYS,
-    )
+    # Build one personalized reminder per learner: their own program+persona
+    # bucket schedule, so nobody sees other programs'/personas' schedules.
+    url = form_url or _get_form_url()
+    batches = get_batches_with_modules() if remind else []
+    messages = []
+    for p in remind:
+        learner = learner_index.get((p.email or "").strip().lower(), {})
+        sched = schedule_for_learner(
+            program=learner.get("program", ""),
+            track=learner.get("track", ""),
+            batches=batches,
+        )
+        days_left = (WINDOW_DAYS - p.day_number) if isinstance(p.day_number, int) else None
+        messages.append(build_reminder_message(
+            p.email, form_url=url, days_left=days_left, schedule_text=sched,
+        ))
     report = Mailer(dry_run=dry_run, daily_cap=cap).send_batch(messages)
     print()
     print("REMINDERS:", report.summary())

@@ -68,7 +68,8 @@ ELECTIVE_CONFIG = {
                     "Data Engineering",
                 ],
             },
-            "default_bucket": "A",
+            # No default: Advanced learners must actively choose a bucket.
+            "default_bucket": None,
         },
     },
 
@@ -98,7 +99,8 @@ ELECTIVE_CONFIG = {
                     "Product Management for Software Engineers",
                 ],
             },
-            "default_bucket": "B",
+            # No default: Int/Adv learners must actively choose a bucket.
+            "default_bucket": None,
         },
 
         "advanced": {
@@ -115,7 +117,7 @@ ELECTIVE_CONFIG = {
                     "Advanced AI Agents",
                 ],
             },
-            "default_bucket": "C",
+            "default_bucket": None,
         },
     },
 }
