@@ -285,6 +285,12 @@ with operations:
 
     st.subheader("Responders to move — who → which batch → by when")
     st.caption("Each learner responded; move them to the batch shown, before the 'Move before' date (that batch's first class).")
+    st.info(
+        "✅ **Done a shift?** In the **Form Tracking** tab, set that learner's "
+        "**status** to **shifted** (or put **yes** in the **shifted** column). "
+        "They'll drop off this list on the next refresh, and the system will never "
+        "re-email or re-shift them. Leave a row unmarked and it simply stays here as a to-do."
+    )
     ready = f[f["action"].isin([SHIFT_READY, HANDED_OFF])][
         ["email", "program", "persona", "form_persona", "selected_bucket", "resolved_batch", "move_before"]
     ].copy()
