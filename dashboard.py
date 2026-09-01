@@ -41,7 +41,73 @@ INTAKE = os.getenv("ELECTIVE_INTAKE", "Sep26")
 DAILY_CAP = int(os.getenv("GMAIL_DAILY_CAP", "1500"))
 PROGRAM_LABEL = {"academy": "Academy", "dsml": "DSML"}
 
-st.set_page_config(page_title="Neovarsity Electives", page_icon="🎓", layout="wide")
+st.set_page_config(
+    page_title="Neovarsity Electives",
+    page_icon="https://www.scaler.com/favicon.ico",
+    layout="wide",
+)
+
+_SCALER_LOGO = (
+    "https://www.scaler.com/storyblok-assets/f/290352327034910"
+    "/190x40/762eb27df8/scaler-logo.svg"
+)
+
+# Scaler-themed CSS (matches the NV Contest Agent app).
+st.html("""
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  html, body, [data-testid="stApp"], [data-testid="stAppViewContainer"],
+  [data-testid="stMain"], input, select, textarea, button, label, p {
+    font-family: 'Inter', sans-serif !important;
+  }
+  [data-testid="stIconMaterial"], [class*="material-symbols"], [class*="Material-Symbols"] {
+    font-family: "Material Symbols Rounded" !important; font-weight: normal !important;
+    letter-spacing: normal !important; text-transform: none !important;
+    font-feature-settings: "liga" !important; font-style: normal !important; display: inline-block !important;
+  }
+  [data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"], #MainMenu, footer {
+    visibility: hidden !important; height: 0 !important;
+  }
+  [data-testid="stApp"], [data-testid="stAppViewContainer"],
+  [data-testid="stMain"] > div:first-child { background-color: #F5F6FA !important; }
+
+  .scaler-nav {
+    background: #1A1A2E; padding: 12px 32px; display: flex; align-items: center;
+    justify-content: space-between; margin: -1rem -1rem 1.5rem -1rem; border-bottom: 3px solid #FF6B2B;
+  }
+  .scaler-nav img { height: 30px; }
+  .scaler-nav-title { color:#fff; font-size:16px; font-weight:600; letter-spacing:0.3px; }
+
+  button[kind="primary"], [data-testid="stBaseButton-primary"] {
+    background-color:#FF6B2B !important; border:none !important; border-radius:8px !important;
+    color:#fff !important; font-weight:600 !important; font-size:14px !important;
+  }
+  button[kind="primary"]:hover, [data-testid="stBaseButton-primary"]:hover { background-color:#E85D20 !important; }
+  button[kind="secondary"], [data-testid="stBaseButton-secondary"] {
+    border-radius:8px !important; font-size:14px !important; font-weight:500 !important;
+  }
+
+  [data-baseweb="tab-list"] { background:transparent !important; border-bottom:2px solid #E2E8F0 !important; gap:0 !important; }
+  [data-baseweb="tab"] {
+    font-weight:500 !important; font-size:14px !important; color:#64748B !important;
+    padding:10px 24px !important; border-radius:0 !important; background:transparent !important;
+  }
+  [data-baseweb="tab"][aria-selected="true"] {
+    color:#FF6B2B !important; border-bottom:2px solid #FF6B2B !important; font-weight:600 !important;
+  }
+
+  [data-testid="stMetric"] {
+    background:#fff; border:1px solid #E2E8F0; border-radius:12px;
+    padding:16px 18px; box-shadow:0 1px 3px rgba(0,0,0,0.06);
+  }
+  [data-testid="stDataFrame"] { border-radius:8px !important; overflow:hidden !important; }
+  [data-testid="stSelectbox"] [data-baseweb="select"] > div:first-child {
+    border-radius:8px !important; border-color:#CBD5E1 !important; background:#fff !important;
+  }
+  h2, h3 { color:#1A1A2E !important; }
+  hr { border-color:#E2E8F0; margin:16px 0; }
+</style>
+""")
 
 
 # --------------------------------------------------------------------------- #
@@ -99,7 +165,10 @@ def _daily(series_dates: pd.Series, start, end) -> pd.Series:
 # Header + filters
 # --------------------------------------------------------------------------- #
 
-st.title("🎓 Neovarsity Electives")
+st.html(
+    f'<div class="scaler-nav"><img src="{_SCALER_LOGO}" alt="Scaler">'
+    f'<span class="scaler-nav-title">Neovarsity Electives</span></div>'
+)
 head = st.columns([3, 1])
 head[0].caption(f"Intake **{INTAKE}** · live from the Elective sheet")
 if head[1].button("🔄 Refresh data", width="stretch"):
