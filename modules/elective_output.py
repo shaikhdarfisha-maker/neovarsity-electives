@@ -28,7 +28,7 @@ from dotenv import load_dotenv
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
-from modules.elective_response import get_email, get_selected_bucket
+from modules.elective_response import get_answer, get_email, get_selected_bucket
 
 from modules.elective_data import get_all_learners
 from modules.elective_engine import check_eligibility, classify_academy_flavor
@@ -82,6 +82,24 @@ def get_response_dates() -> list[str]:
         if ts:
             dates.append(str(ts)[:10])
     return dates
+
+
+_PERSONA_QIDS = ("371b0e23", "2e2f2448")  # Academy persona, DSML persona
+
+
+def get_form_personas() -> dict[str, str]:
+    """Return {lower-email: self-reported persona} from the form's persona question."""
+    out: dict[str, str] = {}
+    for response in _fetch_all_responses():
+        email = get_email(response)
+        if not email:
+            continue
+        for qid in _PERSONA_QIDS:
+            answer = get_answer(response, qid)
+            if answer:
+                out[email.strip().lower()] = answer
+                break
+    return out
 
 
 def get_response_email_dates() -> list[tuple[str, str]]:
