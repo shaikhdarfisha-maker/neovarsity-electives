@@ -36,27 +36,52 @@ from modules.exclusions import get_excluded_emails
 from modules.elective_bucket import get_bucket_options
 
 
-def _get_form_responses() -> dict[str, dict[str, Any]]:
-    """Fetch Google Form responses once and index them by email."""
+def _fetch_all_responses() -> list[dict[str, Any]]:
+    """Fetch ALL Google Form responses, following pagination.
+
+    Without paging, responses beyond the first page are silently dropped once
+    the form has enough submissions — so always page through nextPageToken.
+    """
     load_dotenv('.env')
 
     credentials = Credentials.from_authorized_user_file(
         'data/oauth_token.json',
         ['https://www.googleapis.com/auth/forms.responses.readonly'],
     )
-
     service = build('forms', 'v1', credentials=credentials)
-    responses = service.forms().responses().list(
-        formId=os.getenv('ELECTIVE_FORM_ID')
-    ).execute().get('responses', [])
+    form_id = os.getenv('ELECTIVE_FORM_ID')
 
+    out: list[dict[str, Any]] = []
+    page_token = None
+    while True:
+        resp = service.forms().responses().list(
+            formId=form_id, pageToken=page_token,
+        ).execute()
+        out.extend(resp.get('responses', []))
+        page_token = resp.get('nextPageToken')
+        if not page_token:
+            break
+    return out
+
+
+def _get_form_responses() -> dict[str, dict[str, Any]]:
+    """Fetch Google Form responses once and index them by email."""
     indexed = {}
-    for response in responses:
+    for response in _fetch_all_responses():
         email = get_email(response)
         if email:
             indexed[email.strip().lower()] = response
-
     return indexed
+
+
+def get_response_dates() -> list[str]:
+    """Return each response's submission date as 'YYYY-MM-DD' (for charts)."""
+    dates: list[str] = []
+    for response in _fetch_all_responses():
+        ts = response.get('lastSubmittedTime') or response.get('createTime')
+        if ts:
+            dates.append(str(ts)[:10])
+    return dates
 
 
 def build_output() -> list[dict[str, Any]]:
