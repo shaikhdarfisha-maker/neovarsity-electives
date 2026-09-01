@@ -166,10 +166,10 @@ def build_plan(
         key = str(email or "").strip().lower()
         responded = key in responded_norm or _truthy(row.get("responded"))
 
-        # No longer eligible (e.g. completed default electives, graduated) and
-        # hasn't responded -> don't invite or remind them.
+        # No longer eligible (completed default electives, graduated, etc.) ->
+        # skip entirely: no invite, reminder, or shift, even if they responded.
         lr = learner_index.get(key)
-        if not responded and lr is not None and lr.get("form_status") != "FORM_REQUIRED":
+        if lr is not None and lr.get("form_status") != "FORM_REQUIRED":
             continue
 
         sent_blank = str(row.get("form_sent_date") or "").strip() == ""
