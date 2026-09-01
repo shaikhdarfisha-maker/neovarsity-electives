@@ -36,6 +36,8 @@ from modules.elective_mailer import (
 )
 from modules.elective_schedule import (
     CLOSE,
+    HANDED_OFF,
+    PENDING_SHIFT_STATUS,
     REMIND,
     SHIFT,
     SKIP,
@@ -137,6 +139,12 @@ def build_plan(
     `learner_index` maps lower-cased email -> {program, track, selected_bucket,
     available_buckets}. Pure — no network, so it is unit-testable offline.
     """
+    # email -> the batch name we recorded when the learner was handed off.
+    handed_off_batch = {
+        str(r.get("email") or "").strip().lower(): r.get("resolved_batch")
+        for r in tracking_rows
+    }
+
     plan: list[PlanItem] = []
     for email, decision in plan_actions(
         tracking_rows, responded_emails=responded_emails, today=today
@@ -145,6 +153,12 @@ def build_plan(
         if decision.kind == SHIFT:
             plan.append(_resolve_shift(
                 email, decision, learner_index.get(key), batch_rows, intake,
+            ))
+        elif decision.kind == HANDED_OFF:
+            plan.append(PlanItem(
+                email, HANDED_OFF, decision.reason,
+                batch_name=handed_off_batch.get(key),
+                day_number=decision.day_number,
             ))
         else:
             plan.append(PlanItem(
@@ -163,7 +177,7 @@ def summarize_plan(plan: list[PlanItem]) -> dict[str, int]:
 
 def format_plan(plan: list[PlanItem], *, intake: str, today: date) -> str:
     counts = summarize_plan(plan)
-    order = [SHIFT_READY, REMIND, CLOSE, SHIFT_BLOCKED, SKIP, WAIT]
+    order = [SHIFT_READY, REMIND, HANDED_OFF, CLOSE, SHIFT_BLOCKED, SKIP, WAIT]
     lines = [
         "=" * 66,
         f"ELECTIVE DAILY RUN — DRY RUN (intake={intake}, today={today.isoformat()})",
@@ -187,7 +201,8 @@ def format_plan(plan: list[PlanItem], *, intake: str, today: date) -> str:
                 lines.append(f"      reason: {p.reason}")
         lines.append("")
 
-    block("SHIFT (ready for V2)", SHIFT_READY, show_name=True)
+    block("SHIFT — newly ready, hand off now", SHIFT_READY, show_name=True)
+    block("PENDING MANUAL SHIFT — awaiting you (already handed off)", HANDED_OFF, show_name=True)
     block("REMIND (reminder email due)", REMIND)
     block("CLOSE (window elapsed, no change)", CLOSE)
     block("SHIFT BLOCKED (needs attention)", SHIFT_BLOCKED)
@@ -278,6 +293,7 @@ def run(
 
     remind = [p for p in plan if p.action == REMIND]
     close = [p for p in plan if p.action == CLOSE]
+    shift_ready = [p for p in plan if p.action == SHIFT_READY]
     cap = DEFAULT_DAILY_CAP if daily_cap is None else daily_cap
 
     messages = messages_for_remind_items(
@@ -290,7 +306,8 @@ def run(
     if dry_run:
         print(
             f"(dry-run) would stamp last_reminder_date on up to {len(remind)} "
-            f"learner(s) and set status=closed on {len(close)}."
+            f"learner(s), mark {len(shift_ready)} as pending_shift (handed off), "
+            f"and set status=closed on {len(close)}."
         )
         return plan
 
@@ -302,6 +319,12 @@ def run(
     for p in remind:
         if p.email in sent:
             updates.setdefault(p.email, {})["last_reminder_date"] = today.isoformat()
+    for p in shift_ready:
+        # Hand-off recorded so the same learner isn't re-listed as new tomorrow;
+        # the human does the actual admin-UI shift, then sets status=shifted.
+        updates.setdefault(p.email, {})["status"] = PENDING_SHIFT_STATUS
+        if p.batch_name:
+            updates[p.email]["resolved_batch"] = p.batch_name
     for p in close:
         updates.setdefault(p.email, {})["status"] = "closed"
 

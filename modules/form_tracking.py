@@ -28,7 +28,11 @@ _FIELD_HEADERS = {
     "email": ("email", "learner email", "e-mail"),
     "last_reminder_date": ("last_reminder_date", "last reminder date", "last reminder"),
     "status": ("status", "state"),
+    "resolved_batch": ("resolved_batch", "resolved batch", "shift batch", "batch name"),
 }
+
+# Fields this module is allowed to write (never email/form_sent_date/responded).
+_WRITABLE = ("last_reminder_date", "status", "resolved_batch")
 
 
 def _worksheet(write: bool = False):
@@ -64,10 +68,7 @@ def apply_updates(updates_by_email: dict[str, dict[str, str]]) -> dict:
 
     header_lower = [h.strip().lower() for h in values[0]]
     email_i = _col_index(header_lower, "email")
-    field_col = {
-        "last_reminder_date": _col_index(header_lower, "last_reminder_date"),
-        "status": _col_index(header_lower, "status"),
-    }
+    field_col = {f: _col_index(header_lower, f) for f in _WRITABLE}
     if email_i is None:
         raise ValueError("Form Tracking tab has no 'email' column.")
 
