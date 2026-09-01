@@ -84,6 +84,17 @@ def get_response_dates() -> list[str]:
     return dates
 
 
+def get_response_email_dates() -> list[tuple[str, str]]:
+    """Return (lower-cased email, 'YYYY-MM-DD') per response — for per-program charts."""
+    out: list[tuple[str, str]] = []
+    for response in _fetch_all_responses():
+        email = get_email(response)
+        ts = response.get('lastSubmittedTime') or response.get('createTime')
+        if email and ts:
+            out.append((email.strip().lower(), str(ts)[:10]))
+    return out
+
+
 def build_output() -> list[dict[str, Any]]:
     rows = get_all_learners()
     form_responses = _get_form_responses()
