@@ -245,6 +245,14 @@ with overview:
     k[3].metric("Invites finish in", "done" if days_left == 0 else f"~{days_left} day(s)",
                 help=f"{remaining_invite:,} left at {DAILY_CAP}/day")
 
+    st.subheader("Shifts")
+    shifted_n = int((f["status"] == "shifted").sum())
+    s = st.columns(2)
+    s[0].metric("Pending to shift", f"{ready_n:,}",
+                help="Responded + batch resolved, awaiting the manual Admin-V2 move")
+    s[1].metric("Shifted (done)", f"{shifted_n:,}",
+                help="Learners marked status=shifted in Form Tracking")
+
     st.subheader("New this week (last 7 days)")
     cutoff = pd.Timestamp(date.today()) - pd.Timedelta(days=7)
 
