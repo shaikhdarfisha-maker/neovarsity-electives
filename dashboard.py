@@ -210,12 +210,12 @@ except Exception as exc:  # noqa: BLE001
         st.error(f"Could not load data: {exc}")
     st.stop()
 
-with st.sidebar:
-    st.header("Filters")
-    progs = sorted(df["program"].dropna().unique())
-    personas = sorted(df["persona"].dropna().unique())
-    sel_prog = st.multiselect("Program", progs, default=progs)
-    sel_persona = st.multiselect("Persona", personas, default=personas)
+# Filters — inline at the top so they're always visible (no sidebar needed).
+progs = sorted(df["program"].dropna().unique())
+personas = sorted(df["persona"].dropna().unique())
+fc = st.columns([1, 1, 2])
+sel_prog = fc[0].multiselect("Filter by Program", progs, default=progs)
+sel_persona = fc[1].multiselect("Filter by Persona", personas, default=personas)
 
 f = df[df["program"].isin(sel_prog) & df["persona"].isin(sel_persona)].copy()
 
