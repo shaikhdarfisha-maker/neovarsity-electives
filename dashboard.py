@@ -74,6 +74,7 @@ def load(intake: str, today_iso: str) -> pd.DataFrame:
             "not_ready": lr.get("eligibility_status") == "NOT_READY",
             "invited": bool(sent),
             "invited_date": sent or None,
+            "enrolled_date": (str(t.get("enrolled_date") or "").strip() or None),
             "status": (str(t.get("status") or "").strip().lower() or None),
             "responded": email_l in responded_norm,
             "responded_date": resp_date.get(email_l),
@@ -138,6 +139,18 @@ with overview:
     days_left = math.ceil(remaining_invite / DAILY_CAP) if remaining_invite else 0
     k[3].metric("Invites finish in", "done" if days_left == 0 else f"~{days_left} day(s)",
                 help=f"{remaining_invite:,} left at {DAILY_CAP}/day")
+
+    st.subheader("New this week (last 7 days)")
+    cutoff = pd.Timestamp(date.today()) - pd.Timedelta(days=7)
+
+    def _recent(col):
+        return int((pd.to_datetime(f[col], errors="coerce") >= cutoff).sum())
+
+    w = st.columns(3)
+    w[0].metric("Newly eligible", f"{_recent('enrolled_date'):,}",
+                help="Learners auto-enrolled by the daily job in the last 7 days")
+    w[1].metric("Newly invited", f"{_recent('invited_date'):,}")
+    w[2].metric("Newly responded", f"{_recent('responded_date'):,}")
 
     st.subheader("Funnel")
     funnel = pd.DataFrame({

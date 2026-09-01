@@ -12,6 +12,7 @@ service account to be an Editor on the sheet.
 from __future__ import annotations
 
 import os
+from datetime import date
 
 import gspread
 from google.oauth2.service_account import Credentials
@@ -30,11 +31,12 @@ _FIELD_HEADERS = {
     "last_reminder_date": ("last_reminder_date", "last reminder date", "last reminder"),
     "status": ("status", "state"),
     "resolved_batch": ("resolved_batch", "resolved batch", "shift batch", "batch name"),
+    "enrolled_date": ("enrolled_date", "enrolled date", "added_on", "added on", "eligible_since"),
 }
 
 # Fields this module is allowed to write (never email/responded).
 # form_sent_date is stamped when the initial invitation is actually sent.
-_WRITABLE = ("form_sent_date", "last_reminder_date", "status", "resolved_batch")
+_WRITABLE = ("form_sent_date", "last_reminder_date", "status", "resolved_batch", "enrolled_date")
 
 
 def _worksheet(write: bool = False):
@@ -128,6 +130,7 @@ def add_learners(emails) -> int:
     header = [h.strip().lower() for h in values[0]]
     email_i = _col_index(header, "email")
     status_i = _col_index(header, "status")
+    enrolled_i = _col_index(header, "enrolled_date")
     if email_i is None:
         raise ValueError("Form Tracking tab has no 'email' column.")
 
@@ -136,6 +139,7 @@ def add_learners(emails) -> int:
         for row in values[1:] if email_i < len(row) and row[email_i].strip()
     }
 
+    today = date.today().isoformat()
     new_rows = []
     for e in wanted:
         if e.lower() in existing:
@@ -144,6 +148,8 @@ def add_learners(emails) -> int:
         row[email_i] = e
         if status_i is not None:
             row[status_i] = "open"
+        if enrolled_i is not None:
+            row[enrolled_i] = today
         new_rows.append(row)
 
     if new_rows:

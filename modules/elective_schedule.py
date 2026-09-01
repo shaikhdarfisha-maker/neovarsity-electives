@@ -176,6 +176,7 @@ _TRACK_HEADER_ALIASES = {
     "last_reminder_date": ("last_reminder_date", "last reminder date", "last reminder"),
     "status": ("status", "state"),
     "resolved_batch": ("resolved_batch", "resolved batch", "shift batch", "batch name"),
+    "enrolled_date": ("enrolled_date", "enrolled date", "added_on", "added on", "eligible_since"),
 }
 
 
