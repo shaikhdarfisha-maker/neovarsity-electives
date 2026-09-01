@@ -42,6 +42,18 @@ DEFAULT_DAILY_CAP = int(os.getenv("GMAIL_DAILY_CAP", "1500"))
 DEFAULT_THROTTLE_SECONDS = float(os.getenv("GMAIL_THROTTLE_SECONDS", "0.4"))
 
 DEFAULT_SUBJECT = "Reminder: Choose your Neovarsity elective bucket"
+DEFAULT_INITIAL_SUBJECT = "Choose your Neovarsity elective bucket"
+
+
+def _schedule_block(schedule_text: Optional[str]) -> str:
+    if schedule_text and schedule_text.strip():
+        return (
+            "Your elective bucket options and module schedule:\n"
+            "------------------------------------------------\n"
+            f"{schedule_text.strip()}\n"
+            "------------------------------------------------\n\n"
+        )
+    return ""
 
 
 @dataclass
@@ -104,22 +116,40 @@ def build_reminder_message(
             "default elective stays as is."
         )
 
-    schedule_block = ""
-    if schedule_text and schedule_text.strip():
-        schedule_block = (
-            "Your elective bucket options and module schedule:\n"
-            "------------------------------------------------\n"
-            f"{schedule_text.strip()}\n"
-            "------------------------------------------------\n\n"
-        )
-
     body = (
         f"{greeting}\n\n"
         "This is a reminder to choose your elective bucket for the upcoming "
         "Neovarsity term.\n\n"
-        f"{schedule_block}"
+        f"{_schedule_block(schedule_text)}"
         f"Please fill out the form here:\n{form_url}\n\n"
         f"{deadline_line}\n\n"
+        "Thanks,\n"
+        "The Neovarsity Team"
+    )
+    return Message(to=to_email, subject=subject, body=body)
+
+
+def build_initial_message(
+    to_email: str,
+    *,
+    form_url: str,
+    days_total: int = 15,
+    learner_name: Optional[str] = None,
+    subject: str = DEFAULT_INITIAL_SUBJECT,
+    schedule_text: Optional[str] = None,
+) -> Message:
+    """Compose the FIRST-TIME invitation to choose an elective bucket."""
+    greeting = f"Hi {learner_name}," if learner_name else "Hi,"
+    body = (
+        f"{greeting}\n\n"
+        "You are now eligible to choose your elective bucket for the upcoming "
+        "Neovarsity term. Please review the options and their module schedule "
+        "below, then make your selection using the form.\n\n"
+        f"{_schedule_block(schedule_text)}"
+        f"Make your selection here:\n{form_url}\n\n"
+        f"You have {days_total} days to choose. Once you submit, your bucket "
+        "choice is FINAL and cannot be changed. If you don't respond in time, "
+        "your current default elective stays as is.\n\n"
         "Thanks,\n"
         "The Neovarsity Team"
     )
