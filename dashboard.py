@@ -35,7 +35,7 @@ from modules.elective_runner import (
     _load_live,
     build_plan,
 )
-from modules.elective_schedule import CLOSE, REMIND, SKIP, WAIT, _truthy
+from modules.elective_schedule import CLOSE, REMIND, SKIP, WAIT
 
 INTAKE = os.getenv("ELECTIVE_INTAKE", "Sep26")
 DAILY_CAP = int(os.getenv("GMAIL_DAILY_CAP", "1500"))
@@ -174,8 +174,7 @@ def load(intake: str, today_iso: str) -> pd.DataFrame:
             "enrolled_date": (str(t.get("enrolled_date") or "").strip() or None),
             "status": (str(t.get("status") or "").strip().lower() or None),
             "shifted_done": (
-                _truthy(t.get("shifted"))
-                or str(t.get("status") or "").strip().lower()
+                str(t.get("status") or "").strip().lower()
                 in ("shifted", "done", "complete", "completed")
             ),
             "responded": email_l in responded_norm,
@@ -300,9 +299,9 @@ with operations:
     st.caption("Each learner responded; move them to the batch shown, before the 'Move before' date (that batch's first class).")
     st.info(
         "✅ **Done a shift?** In the **Form Tracking** tab, set that learner's "
-        "**status** to **shifted** (or put **yes** in the **shifted** column). "
-        "They'll drop off this list on the next refresh, and the system will never "
-        "re-email or re-shift them. Leave a row unmarked and it simply stays here as a to-do."
+        "**status** column to **shifted**. They'll drop off this list on the next "
+        "refresh, and the system will never re-email or re-shift them. Leave a row "
+        "unmarked and it stays here as a to-do."
     )
     ready = f[f["action"].isin([SHIFT_READY, HANDED_OFF])][
         ["email", "program", "persona", "form_persona", "selected_bucket", "resolved_batch", "move_before"]

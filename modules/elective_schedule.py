@@ -113,8 +113,7 @@ def decide(
     # A response is honoured whenever we detect it (any day within reason),
     # as long as we haven't already shifted this learner.
     if responded:
-        if shifted:
-            return Decision(WAIT, "Responded and already shifted.", day_number)
+        # "Shifted" is marked via the status column (terminal, handled above).
         if st == PENDING_SHIFT_STATUS:
             # Already resolved and handed to a human — awaiting the manual shift.
             # Don't re-list as a fresh SHIFT; surface as a stable pending item.
