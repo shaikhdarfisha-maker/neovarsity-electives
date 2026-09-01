@@ -130,6 +130,22 @@ def check_eligibility(learner: dict) -> EligibilityResult:
         )
 
     # ---------------------------------------------------------------
+    # Already in an NV elective batch -> already placed, exclude.
+    # NV elective batches are named "Nv academy ... elective ..." /
+    # "Nv DSML ... Elective ...".
+    # ---------------------------------------------------------------
+
+    current_batch = str(learner.get("current_batch") or "").strip().lower()
+    if current_batch.startswith("nv"):
+        return EligibilityResult(
+            eligible=False,
+            status="IN_ELECTIVE_BATCH",
+            program=program,
+            track=raw_track,
+            reason=f"Already in an NV elective batch ({learner.get('current_batch')}).",
+        )
+
+    # ---------------------------------------------------------------
     # DSML core completion
     # ---------------------------------------------------------------
 
