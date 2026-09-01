@@ -32,6 +32,7 @@ from modules.elective_response import get_email, get_selected_bucket
 
 from modules.elective_data import get_all_learners
 from modules.elective_engine import check_eligibility, classify_academy_flavor
+from modules.exclusions import get_excluded_emails
 from modules.elective_bucket import get_bucket_options
 
 
@@ -61,6 +62,7 @@ def _get_form_responses() -> dict[str, dict[str, Any]]:
 def build_output() -> list[dict[str, Any]]:
     rows = get_all_learners()
     form_responses = _get_form_responses()
+    excluded = get_excluded_emails()
     output = []
 
     for learner in rows:
@@ -86,6 +88,13 @@ def build_output() -> list[dict[str, Any]]:
             "form_status": "NOT_ELIGIBLE",
             "form_reason": None,
         }
+
+        # Graduated / excluded learners never receive the form.
+        if (row["email"] or "").strip().lower() in excluded:
+            row["form_status"] = "EXCLUDED"
+            row["form_reason"] = "Graduated — excluded from elective form."
+            output.append(row)
+            continue
 
         if not eligibility.eligible:
             output.append(row)
