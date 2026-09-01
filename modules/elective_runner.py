@@ -212,12 +212,13 @@ def summarize_plan(plan: list[PlanItem]) -> dict[str, int]:
     return counts
 
 
-def format_plan(plan: list[PlanItem], *, intake: str, today: date) -> str:
+def format_plan(plan: list[PlanItem], *, intake: str, today: date, dry_run: bool = True) -> str:
     counts = summarize_plan(plan)
     order = [INVITE, SHIFT_READY, REMIND, HANDED_OFF, CLOSE, SHIFT_BLOCKED, ON_DEFAULT, SKIP, WAIT]
+    mode = "DRY RUN" if dry_run else "LIVE"
     lines = [
         "=" * 66,
-        f"ELECTIVE DAILY RUN — DRY RUN (intake={intake}, today={today.isoformat()})",
+        f"ELECTIVE DAILY RUN — {mode} (intake={intake}, today={today.isoformat()})",
         "=" * 66,
         f"Learners evaluated: {len(plan)}",
         "Actions: " + ", ".join(
@@ -253,7 +254,10 @@ def format_plan(plan: list[PlanItem], *, intake: str, today: date) -> str:
         lines.append(f"WAIT (nothing today): {counts[WAIT]}")
 
     lines.append("")
-    lines.append("DRY RUN — no emails sent, no shifts performed, nothing written.")
+    if dry_run:
+        lines.append("DRY RUN — no emails sent, no shifts performed, nothing written.")
+    else:
+        lines.append("LIVE — sending emails and writing Form Tracking below.")
     return "\n".join(lines)
 
 
@@ -330,7 +334,7 @@ def run(
         intake=intake,
         today=today,
     )
-    print(format_plan(plan, intake=intake, today=today))
+    print(format_plan(plan, intake=intake, today=today, dry_run=dry_run))
 
     invite = [p for p in plan if p.action == INVITE]
     remind = [p for p in plan if p.action == REMIND]
