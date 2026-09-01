@@ -104,3 +104,48 @@ def apply_updates(updates_by_email: dict[str, dict[str, str]]) -> dict:
     if requests:
         ws.batch_update(requests)
     return {"updated": updated, "cells": len(requests), "missing": missing}
+
+
+def add_learners(emails) -> int:
+    """Append tracking rows (status=open, blank day 0) for emails not already
+    present. Idempotent — used to enrol newly-eligible learners each run.
+    Returns the number of rows actually appended.
+    """
+    wanted = []
+    seen = set()
+    for e in emails:
+        key = str(e or "").strip().lower()
+        if key and key not in seen:
+            seen.add(key)
+            wanted.append(str(e).strip())
+    if not wanted:
+        return 0
+
+    ws = _worksheet(write=True)
+    values = ws.get_all_values()
+    if not values:
+        return 0
+    header = [h.strip().lower() for h in values[0]]
+    email_i = _col_index(header, "email")
+    status_i = _col_index(header, "status")
+    if email_i is None:
+        raise ValueError("Form Tracking tab has no 'email' column.")
+
+    existing = {
+        row[email_i].strip().lower()
+        for row in values[1:] if email_i < len(row) and row[email_i].strip()
+    }
+
+    new_rows = []
+    for e in wanted:
+        if e.lower() in existing:
+            continue
+        row = [""] * len(header)
+        row[email_i] = e
+        if status_i is not None:
+            row[status_i] = "open"
+        new_rows.append(row)
+
+    if new_rows:
+        ws.append_rows(new_rows, value_input_option="RAW")
+    return len(new_rows)

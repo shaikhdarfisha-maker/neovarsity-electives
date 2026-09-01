@@ -202,6 +202,19 @@ def build_plan(
                 email, decision.kind, decision.reason,
                 day_number=decision.day_number,
             ))
+
+    # Rolling enrolment: learners who became eligible since the last run aren't
+    # in Form Tracking yet — invite them too. (run() persists them on live send.)
+    tracked = {str(r.get("email") or "").strip().lower() for r in tracking_rows}
+    for email_l, lr in learner_index.items():
+        if email_l in tracked:
+            continue
+        if lr.get("form_status") == "FORM_REQUIRED":
+            plan.append(PlanItem(
+                lr.get("email"), INVITE,
+                "Newly eligible — not yet tracked; send initial invitation.",
+                day_number=None,
+            ))
     return plan
 
 
@@ -343,6 +356,10 @@ def run(
     on_default = [p for p in plan if p.action == ON_DEFAULT]
     cap = DEFAULT_DAILY_CAP if daily_cap is None else daily_cap
 
+    tracked_now = {str(r.get("email") or "").strip().lower() for r in tracking_rows}
+    newly_eligible = [p for p in invite
+                      if str(p.email or "").strip().lower() not in tracked_now]
+
     # Personalized emails: each learner sees only their own program+persona
     # bucket schedule.
     url = form_url or _get_form_url()
@@ -373,14 +390,21 @@ def run(
 
     if dry_run:
         print(
-            f"(dry-run) would: send {len(invite)} initial invite(s), "
-            f"{len(remind)} reminder(s); mark {len(shift_ready)} pending_shift, "
-            f"{len(on_default)} no_change, {len(close)} closed."
+            f"(dry-run) would: enrol {len(newly_eligible)} newly-eligible learner(s), "
+            f"send {len(invite)} initial invite(s), {len(remind)} reminder(s); "
+            f"mark {len(shift_ready)} pending_shift, {len(on_default)} no_change, "
+            f"{len(close)} closed."
         )
         return plan
 
     # LIVE: write back only what actually happened.
     from modules import form_tracking
+
+    # Rolling enrolment: add newly-eligible learners to Form Tracking first, so
+    # their form_sent_date can be stamped below once the invite goes out.
+    if newly_eligible:
+        added = form_tracking.add_learners([p.email for p in newly_eligible])
+        print("ENROLLED:", f"{added} newly-eligible learner(s) added to Form Tracking")
 
     sent = {email for email, status in report.log if status == "SENT"}
     updates: dict[str, dict[str, str]] = {}
