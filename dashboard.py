@@ -18,7 +18,6 @@ import math
 import os
 from datetime import date
 
-import altair as alt
 import pandas as pd
 import streamlit as st
 from dotenv import load_dotenv
@@ -26,6 +25,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from modules.elective_output import get_response_email_dates
+from modules.schedule import get_batches_with_modules
 from modules.elective_runner import (
     HANDED_OFF,
     INVITE,
@@ -138,6 +138,18 @@ def load(intake: str, today_iso: str) -> pd.DataFrame:
     action_by_email = {str(p.email or "").strip().lower(): p for p in plan}
     resp_date = dict(get_response_email_dates())
 
+    # batch name -> earliest module start date ("move before" this date)
+    batch_start = {}
+    for b in get_batches_with_modules():
+        starts = []
+        for _name, when in b.get("modules", []):
+            first = str(when).split(" to ")[0].strip()
+            d = pd.to_datetime(first, errors="coerce")
+            if pd.notna(d):
+                starts.append(d)
+        if starts:
+            batch_start[str(b.get("batch_name") or "").strip()] = min(starts)
+
     records = []
     for email_l, lr in learner_index.items():
         t = track_by_email.get(email_l, {})
@@ -156,20 +168,15 @@ def load(intake: str, today_iso: str) -> pd.DataFrame:
             "responded": email_l in responded_norm,
             "responded_date": resp_date.get(email_l),
             "selected_bucket": lr.get("selected_bucket"),
-            "resolved_batch": getattr(p, "batch_name", None) if p else None,
+            "resolved_batch": (rb := (getattr(p, "batch_name", None) if p else None)),
+            "move_before": (
+                batch_start[str(rb).strip()].date().isoformat()
+                if rb and str(rb).strip() in batch_start else None
+            ),
             "action": p.action if p else None,
             "reason": getattr(p, "reason", None) if p else None,
         })
     return pd.DataFrame(records)
-
-
-def _daily(series_dates: pd.Series, start, end) -> pd.Series:
-    s = pd.to_datetime(series_dates.dropna(), errors="coerce").dropna()
-    counts = s.dt.floor("D").value_counts().sort_index()
-    if counts.empty:
-        return pd.Series(0, index=pd.date_range(end, end))
-    rng = pd.date_range(min(start, counts.index.min()), end)
-    return counts.reindex(rng, fill_value=0)
 
 
 # --------------------------------------------------------------------------- #
@@ -233,43 +240,9 @@ with overview:
     w[1].metric("Newly invited", f"{_recent('invited_date'):,}")
     w[2].metric("Newly responded", f"{_recent('responded_date'):,}")
 
-    st.subheader("Funnel")
-    funnel = pd.DataFrame({
-        "Stage": ["Eligible", "Invited", "Responded", "Ready to shift"],
-        "Count": [elig_n, inv_n, resp_n, ready_n],
-    })
-    base = alt.Chart(funnel).encode(
-        y=alt.Y("Stage:N", sort=["Eligible", "Invited", "Responded", "Ready to shift"], title=None),
-        x=alt.X("Count:Q", title=None),
-    )
-    st.altair_chart(
-        (base.mark_bar() + base.mark_text(align="left", dx=3).encode(text="Count:Q"))
-        .properties(width="container", height=200),
-    )
-
     st.subheader("Invitation rollout")
     pct = inv_n / elig_n if elig_n else 0
     st.progress(min(pct, 1.0), text=f"Invited {inv_n:,} of {elig_n:,} eligible ({pct*100:.0f}%)")
-
-    st.subheader("Trends over time")
-    today_ts = pd.Timestamp(date.today())
-    starts = pd.to_datetime(pd.concat([f["invited_date"], f["responded_date"]]).dropna(),
-                            errors="coerce").dropna()
-    start_ts = starts.min() if not starts.empty else today_ts
-    inv_daily = _daily(f["invited_date"], start_ts, today_ts)
-    resp_daily = _daily(f.loc[f["responded"], "responded_date"], start_ts, today_ts).reindex(inv_daily.index, fill_value=0)
-    ts = pd.DataFrame({"Invited": inv_daily, "Responses": resp_daily})
-    ts.index.name = "Date"
-    ts["Invited (cumulative)"] = ts["Invited"].cumsum()
-    ts["Responses (cumulative)"] = ts["Responses"].cumsum()
-    ts["Response rate %"] = (100 * ts["Responses (cumulative)"] /
-                             ts["Invited (cumulative)"].where(ts["Invited (cumulative)"] > 0)).round(1).fillna(0)
-    a, b = st.columns(2)
-    a.caption("Invitations sent per day"); a.bar_chart(ts["Invited"])
-    b.caption("Responses per day"); b.bar_chart(ts["Responses"])
-    c1, c2 = st.columns(2)
-    c1.caption("Cumulative invited vs responses"); c1.line_chart(ts[["Invited (cumulative)", "Responses (cumulative)"]])
-    c2.caption("Response-rate trend"); c2.line_chart(ts["Response rate %"])
 
     st.subheader("By program & persona")
     f["_resp_elig"] = f["eligible"] & f["responded"]
@@ -280,14 +253,6 @@ with overview:
     grp = grp[grp["Eligible"] > 0].rename(columns={"program": "Program", "persona": "Persona"})
     if not grp.empty:
         st.dataframe(grp, width="stretch", hide_index=True)
-
-    st.subheader("Bucket demand (responders)")
-    bsel = f[f["eligible"] & f["responded"] & f["selected_bucket"].notna()].copy()
-    if not bsel.empty:
-        bsel["Group"] = bsel["program"] + " " + bsel["persona"]
-        st.bar_chart(bsel.groupby(["Group", "selected_bucket"]).size().unstack(fill_value=0))
-    else:
-        st.info("No bucket choices recorded yet.")
 
 # --------------------------------------------------------------------------- #
 # OPERATIONS (operator)
@@ -301,13 +266,21 @@ with operations:
     for i, (key, lab) in enumerate(labels):
         cols[i].metric(lab, f"{int((f['action'] == key).sum()):,}")
 
-    st.subheader("Ready to shift — enter these in Admin V2")
-    ready = f[f["action"].isin([SHIFT_READY, HANDED_OFF])][["email", "program", "persona", "resolved_batch"]]
-    ready = ready.rename(columns={"email": "Email", "program": "Program", "persona": "Persona", "resolved_batch": "Batch"})
+    st.subheader("Responders to move — who → which batch → by when")
+    st.caption("Each learner responded; move them to the batch shown, before the 'Move before' date (that batch's first class).")
+    ready = f[f["action"].isin([SHIFT_READY, HANDED_OFF])][
+        ["email", "program", "persona", "selected_bucket", "resolved_batch", "move_before"]
+    ].copy()
+    ready["move_before"] = ready["move_before"].fillna("date TBA")
+    ready = ready.rename(columns={
+        "email": "Learner email", "program": "Program", "persona": "Persona",
+        "selected_bucket": "Chose bucket", "resolved_batch": "Move to batch",
+        "move_before": "Move before",
+    })
     st.dataframe(ready, width="stretch", hide_index=True)
     if not ready.empty:
-        st.download_button("⬇ Download ready-to-shift (CSV)", ready.to_csv(index=False),
-                           "ready_to_shift.csv", "text/csv")
+        st.download_button("⬇ Download this list (CSV)", ready.to_csv(index=False),
+                           "responders_to_move.csv", "text/csv")
 
     st.subheader("Needs attention — manual review")
     blocked = f[f["action"] == SHIFT_BLOCKED][["email", "selected_bucket", "reason"]]
