@@ -64,13 +64,25 @@ def _fetch_all_responses() -> list[dict[str, Any]]:
     return out
 
 
+def _response_emails(response: dict[str, Any]) -> list[str]:
+    """Both emails a response can be matched on, lower-cased, de-duped:
+    the verified Google account email AND the typed 'registered email ID'.
+    Learners mistype one or log in with a different account, so we try both.
+    """
+    out: list[str] = []
+    for e in (response.get("respondentEmail"), get_email(response)):
+        e = str(e or "").strip().lower()
+        if e and e not in out:
+            out.append(e)
+    return out
+
+
 def _get_form_responses() -> dict[str, dict[str, Any]]:
-    """Fetch Google Form responses once and index them by email."""
+    """Fetch Google Form responses once and index by BOTH matchable emails."""
     indexed = {}
     for response in _fetch_all_responses():
-        email = get_email(response)
-        if email:
-            indexed[email.strip().lower()] = response
+        for email in _response_emails(response):
+            indexed[email] = response
     return indexed
 
 
@@ -84,6 +96,19 @@ def get_response_dates() -> list[str]:
     return dates
 
 
+def get_response_email_dates() -> list[tuple[str, str]]:
+    """(matchable email, 'YYYY-MM-DD') per response — emitted under BOTH emails."""
+    out: list[tuple[str, str]] = []
+    for response in _fetch_all_responses():
+        ts = response.get('lastSubmittedTime') or response.get('createTime')
+        if not ts:
+            continue
+        day = str(ts)[:10]
+        for email in _response_emails(response):
+            out.append((email, day))
+    return out
+
+
 _PERSONA_QIDS = ("371b0e23", "2e2f2448")  # Academy persona, DSML persona
 
 
@@ -91,25 +116,16 @@ def get_form_personas() -> dict[str, str]:
     """Return {lower-email: self-reported persona} from the form's persona question."""
     out: dict[str, str] = {}
     for response in _fetch_all_responses():
-        email = get_email(response)
-        if not email:
-            continue
+        persona = None
         for qid in _PERSONA_QIDS:
             answer = get_answer(response, qid)
             if answer:
-                out[email.strip().lower()] = answer
+                persona = answer
                 break
-    return out
-
-
-def get_response_email_dates() -> list[tuple[str, str]]:
-    """Return (lower-cased email, 'YYYY-MM-DD') per response — for per-program charts."""
-    out: list[tuple[str, str]] = []
-    for response in _fetch_all_responses():
-        email = get_email(response)
-        ts = response.get('lastSubmittedTime') or response.get('createTime')
-        if email and ts:
-            out.append((email.strip().lower(), str(ts)[:10]))
+        if not persona:
+            continue
+        for email in _response_emails(response):
+            out[email] = persona
     return out
 
 
