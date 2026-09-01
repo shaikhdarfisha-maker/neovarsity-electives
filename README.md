@@ -117,6 +117,7 @@ Lookup key: `Program + Persona/Track + Intake + Bucket` → `Batch Name`, where:
 
 `form_sent_date` is day 0. `status` lifecycle:
 - `open` — active window.
+- `no_change` — responded but chose their **default** bucket (already on it, no shift). Terminal.
 - `pending_shift` — responded + batch resolved; **handed off to a human**, who then does the shift in the admin UI. The resolved batch name is written to `resolved_batch`, and the learner shows in the runner's **PENDING MANUAL SHIFT** list (not re-listed as new each day).
 - `shifted` — the human sets this once the admin-UI shift is done (terminal; drops out).
 - `closed` — set automatically at day 15 for non-responders (terminal; no change made).

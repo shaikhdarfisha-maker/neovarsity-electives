@@ -51,6 +51,7 @@ from modules.elective_schedule import (
 # Extra actions produced by resolving a SHIFT decision:
 SHIFT_READY = "SHIFT_READY"      # responder + resolved batch name -> ready for V2
 SHIFT_BLOCKED = "SHIFT_BLOCKED"  # responder but cannot proceed (report, do nothing)
+ON_DEFAULT = "ON_DEFAULT"        # responder chose their default bucket -> already on it, no shift
 
 
 @dataclass
@@ -88,6 +89,15 @@ def _resolve_shift(
             email, SHIFT_BLOCKED,
             "Responded but no valid bucket parsed from the form — manual review.",
             day_number=decision.day_number,
+        )
+
+    # Chose the default bucket -> already on it, no movement needed.
+    default = learner.get("default_bucket")
+    if default and _norm_bucket(selected) == _norm_bucket(default):
+        return PlanItem(
+            email, ON_DEFAULT,
+            f"Selected the default bucket {selected!r} — already on it, no shift needed.",
+            selected_bucket=selected, day_number=decision.day_number,
         )
 
     allowed = {_norm_bucket(b) for b in available}
@@ -177,7 +187,7 @@ def summarize_plan(plan: list[PlanItem]) -> dict[str, int]:
 
 def format_plan(plan: list[PlanItem], *, intake: str, today: date) -> str:
     counts = summarize_plan(plan)
-    order = [SHIFT_READY, REMIND, HANDED_OFF, CLOSE, SHIFT_BLOCKED, SKIP, WAIT]
+    order = [SHIFT_READY, REMIND, HANDED_OFF, CLOSE, SHIFT_BLOCKED, ON_DEFAULT, SKIP, WAIT]
     lines = [
         "=" * 66,
         f"ELECTIVE DAILY RUN — DRY RUN (intake={intake}, today={today.isoformat()})",
@@ -207,7 +217,9 @@ def format_plan(plan: list[PlanItem], *, intake: str, today: date) -> str:
     block("CLOSE (window elapsed, no change)", CLOSE)
     block("SHIFT BLOCKED (needs attention)", SHIFT_BLOCKED)
     block("SKIP (bad tracking data)", SKIP)
-    # WAIT is the quiet majority — count only, don't list.
+    # These are the quiet majority — count only, don't list.
+    if counts.get(ON_DEFAULT):
+        lines.append(f"ON DEFAULT (chose default bucket, no shift needed): {counts[ON_DEFAULT]}")
     if counts.get(WAIT):
         lines.append(f"WAIT (nothing today): {counts[WAIT]}")
 
@@ -294,6 +306,7 @@ def run(
     remind = [p for p in plan if p.action == REMIND]
     close = [p for p in plan if p.action == CLOSE]
     shift_ready = [p for p in plan if p.action == SHIFT_READY]
+    on_default = [p for p in plan if p.action == ON_DEFAULT]
     cap = DEFAULT_DAILY_CAP if daily_cap is None else daily_cap
 
     messages = messages_for_remind_items(
@@ -307,6 +320,7 @@ def run(
         print(
             f"(dry-run) would stamp last_reminder_date on up to {len(remind)} "
             f"learner(s), mark {len(shift_ready)} as pending_shift (handed off), "
+            f"{len(on_default)} as no_change (on default), "
             f"and set status=closed on {len(close)}."
         )
         return plan
@@ -325,6 +339,10 @@ def run(
         updates.setdefault(p.email, {})["status"] = PENDING_SHIFT_STATUS
         if p.batch_name:
             updates[p.email]["resolved_batch"] = p.batch_name
+    for p in on_default:
+        # Chose their default bucket — nothing to move; mark terminal so they
+        # aren't re-evaluated each day.
+        updates.setdefault(p.email, {})["status"] = "no_change"
     for p in close:
         updates.setdefault(p.email, {})["status"] = "closed"
 
