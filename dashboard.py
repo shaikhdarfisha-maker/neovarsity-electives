@@ -193,7 +193,16 @@ head[0].caption(f"Intake **{INTAKE}** · live from the Elective sheet")
 if head[1].button("🔄 Refresh data", width="stretch"):
     load.clear()
 
-df = load(INTAKE, date.today().isoformat())
+try:
+    df = load(INTAKE, date.today().isoformat())
+except Exception as exc:  # noqa: BLE001
+    msg = str(exc)
+    if "429" in msg or "Quota" in msg or "RESOURCE_EXHAUSTED" in msg:
+        st.warning("⏳ Google Sheets is rate-limiting right now (too many reads in a "
+                   "minute). Wait ~30 seconds, then click **Refresh data**.")
+    else:
+        st.error(f"Could not load data: {exc}")
+    st.stop()
 
 with st.sidebar:
     st.header("Filters")

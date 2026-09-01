@@ -42,6 +42,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 import gspread
+from gspread.http_client import BackOffHTTPClient
 from google.oauth2.service_account import Credentials
 
 
@@ -280,7 +281,7 @@ def _get_client() -> gspread.Client:
     if not credentials_path.exists():
         raise FileNotFoundError(f"Google service account file not found: {credentials_path}")
     credentials = Credentials.from_service_account_file(credentials_path, scopes=SCOPES)
-    return gspread.authorize(credentials)
+    return gspread.authorize(credentials, http_client=BackOffHTTPClient)
 
 
 def get_batch_master_rows() -> list[dict]:

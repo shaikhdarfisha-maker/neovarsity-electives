@@ -15,6 +15,7 @@ import os
 from datetime import date
 
 import gspread
+from gspread.http_client import BackOffHTTPClient
 from google.oauth2.service_account import Credentials
 
 from modules.batch_master import SHEET_ID, SERVICE_ACCOUNT_FILE
@@ -42,7 +43,7 @@ _WRITABLE = ("form_sent_date", "last_reminder_date", "status", "resolved_batch",
 def _worksheet(write: bool = False):
     scopes = _WRITE_SCOPES if write else _READ_SCOPES
     creds = Credentials.from_service_account_file(SERVICE_ACCOUNT_FILE, scopes=scopes)
-    ss = gspread.authorize(creds).open_by_key(SHEET_ID)
+    ss = gspread.authorize(creds, http_client=BackOffHTTPClient).open_by_key(SHEET_ID)
     return ss.worksheet(FORM_TRACKING_TAB)
 
 

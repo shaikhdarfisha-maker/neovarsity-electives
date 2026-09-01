@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 import gspread
+from gspread.http_client import BackOffHTTPClient
 from google.oauth2.service_account import Credentials
 
 
@@ -41,7 +42,7 @@ def _get_client() -> gspread.Client:
         scopes=SCOPES,
     )
 
-    return gspread.authorize(credentials)
+    return gspread.authorize(credentials, http_client=BackOffHTTPClient)
 
 
 def get_learners(program: str) -> list[dict]:

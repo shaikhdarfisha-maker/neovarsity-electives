@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 import gspread
+from gspread.http_client import BackOffHTTPClient
 from google.oauth2.service_account import Credentials
 
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets.readonly"]
@@ -34,7 +35,7 @@ def get_excluded_emails() -> set[str]:
     if not SHEET_ID:
         return set()
     creds = Credentials.from_service_account_file(SERVICE_ACCOUNT_FILE, scopes=SCOPES)
-    ss = gspread.authorize(creds).open_by_key(SHEET_ID)
+    ss = gspread.authorize(creds, http_client=BackOffHTTPClient).open_by_key(SHEET_ID)
     try:
         ws = ss.worksheet(EXCLUDED_TAB)
     except gspread.WorksheetNotFound:
