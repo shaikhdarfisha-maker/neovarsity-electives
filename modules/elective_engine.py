@@ -198,6 +198,23 @@ def check_eligibility(learner: dict) -> EligibilityResult:
             )
 
     # ---------------------------------------------------------------
+    # Academy Beg/Int: already completed the default electives?
+    # Default bucket B = DSA for Competitive Programming, Data Engineering,
+    # Product Management. If all three are done, they don't need the form.
+    # ---------------------------------------------------------------
+
+    if program == "academy" and track in ("beginner", "intermediate"):
+        default_modules = ("dsa_for_cp", "data_eng", "product_manager")
+        if all(_is_completed(learner.get(m)) for m in default_modules):
+            return EligibilityResult(
+                eligible=False,
+                status="COMPLETED_ELECTIVES",
+                program=program,
+                track=raw_track,
+                reason="Already completed the default electives (DSA, Data Engineering, PM).",
+            )
+
+    # ---------------------------------------------------------------
     # Eligible
     # ---------------------------------------------------------------
 
