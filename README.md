@@ -111,11 +111,15 @@ Lookup key: `Program + Persona/Track + Intake + Bucket` → `Batch Name`, where:
 
 **Form Tracking** (one row per learner):
 
-| email | form_sent_date | responded | shifted | last_reminder_date | status |
-|---|---|---|---|---|---|
-| learner@x.com | 2026-09-01 | | | | open |
+| email | form_sent_date | responded | shifted | last_reminder_date | status | resolved_batch |
+|---|---|---|---|---|---|---|
+| learner@x.com | 2026-09-01 | | | | open | |
 
-`form_sent_date` is day 0. `status` starts `open`; the job sets it to `closed` at day 15.
+`form_sent_date` is day 0. `status` lifecycle:
+- `open` — active window.
+- `pending_shift` — responded + batch resolved; **handed off to a human**, who then does the shift in the admin UI. The resolved batch name is written to `resolved_batch`, and the learner shows in the runner's **PENDING MANUAL SHIFT** list (not re-listed as new each day).
+- `shifted` — the human sets this once the admin-UI shift is done (terminal; drops out).
+- `closed` — set automatically at day 15 for non-responders (terminal; no change made).
 
 ---
 

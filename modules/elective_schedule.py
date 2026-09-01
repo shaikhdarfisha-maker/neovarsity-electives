@@ -43,6 +43,10 @@ REMIND = "REMIND"
 CLOSE = "CLOSE"
 WAIT = "WAIT"
 SKIP = "SKIP"
+HANDED_OFF = "HANDED_OFF"  # responded + resolved + handed to a human; awaiting manual shift
+
+# Status value used while a learner waits for the manual admin-UI shift.
+PENDING_SHIFT_STATUS = "pending_shift"
 
 
 @dataclass
@@ -83,8 +87,10 @@ def decide(
 ) -> Decision:
     """Decide today's single action for one learner. Pure function."""
 
+    st = str(status or "").strip().lower()
+
     # Already finished — leave it alone.
-    if str(status or "").strip().lower() in TERMINAL_STATUSES:
+    if st in TERMINAL_STATUSES:
         return Decision(WAIT, f"Already terminal (status={status!r}).")
 
     sent = _parse_date(form_sent_date)
@@ -108,6 +114,10 @@ def decide(
     if responded:
         if shifted:
             return Decision(WAIT, "Responded and already shifted.", day_number)
+        if st == PENDING_SHIFT_STATUS:
+            # Already resolved and handed to a human — awaiting the manual shift.
+            # Don't re-list as a fresh SHIFT; surface as a stable pending item.
+            return Decision(HANDED_OFF, "Handed off — awaiting manual shift.", day_number)
         return Decision(SHIFT, "Learner responded — resolve batch and shift.", day_number)
 
     # Non-responder past the window: CLOSE, make no change.
@@ -164,6 +174,7 @@ _TRACK_HEADER_ALIASES = {
     "shifted": ("shifted", "batch shifted", "shift done"),
     "last_reminder_date": ("last_reminder_date", "last reminder date", "last reminder"),
     "status": ("status", "state"),
+    "resolved_batch": ("resolved_batch", "resolved batch", "shift batch", "batch name"),
 }
 
 
