@@ -151,10 +151,10 @@ A live analytics dashboard (eligibility, invitation rollout, responses, bucket
 choices, and the manual-shift action queue):
 
 ```bash
-./dashboard.sh      # or: streamlit run dashboard.py
+./dashboard.sh      # runs on port 8502 (8501 is the contest tool)
 ```
-Then open the Local URL it prints (usually http://localhost:8501). It reads the
-sheet live; use the **Refresh data** button to re-pull.
+Then open **http://localhost:8502**. It reads the sheet live; use the
+**Refresh data** button to re-pull.
 
 ---
 
