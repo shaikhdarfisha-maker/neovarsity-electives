@@ -45,6 +45,7 @@ st.set_page_config(
     page_title="Neovarsity Electives",
     page_icon="https://www.scaler.com/favicon.ico",
     layout="wide",
+    initial_sidebar_state="expanded",
 )
 
 _NAV_LOGO_SVG = """
@@ -117,6 +118,11 @@ st.html("""
   }
   h2, h3 { color:#1A1A2E !important; }
   hr { border-color:#E2E8F0; margin:16px 0; }
+  /* Keep the sidebar open/close control clickable above the nav bar */
+  [data-testid="stSidebarCollapsedControl"], [data-testid="stSidebarCollapseButton"] {
+    z-index: 1001 !important; visibility: visible !important;
+  }
+  [data-testid="stSidebar"] { background:#FFFFFF !important; border-right:1px solid #E2E8F0 !important; }
 </style>
 """)
 
