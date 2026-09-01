@@ -145,6 +145,17 @@ Dry-run is the default. Live mode sends reminder emails and stamps
 V2 shift stays manual in v1 (SHIFT_READY learners are listed as a hand-off).
 Live mode requires the one-time Gmail re-authorization below.
 
+## Dashboard
+
+A live analytics dashboard (eligibility, invitation rollout, responses, bucket
+choices, and the manual-shift action queue):
+
+```bash
+./dashboard.sh      # or: streamlit run dashboard.py
+```
+Then open the Local URL it prints (usually http://localhost:8501). It reads the
+sheet live; use the **Refresh data** button to re-pull.
+
 ---
 
 ## Setup

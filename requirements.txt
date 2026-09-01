@@ -3,4 +3,7 @@ gspread>=6.0,<7.0
 google-auth>=2.0,<3.0
 google-auth-oauthlib>=1.0,<2.0
 google-api-python-client>=2.0,<3.0
+streamlit>=1.40,<2.0     # dashboard.py
+pandas>=2.0,<3.0         # dashboard.py
+altair>=5.0,<6.0         # dashboard.py charts
 # playwright>=1.44,<2.0   # add for v2 (automated Admin V2 shift)
