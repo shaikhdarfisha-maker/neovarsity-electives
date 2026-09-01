@@ -143,14 +143,26 @@ def check_eligibility(learner: dict) -> EligibilityResult:
                 reason="DSML base_module_completed field is missing.",
             )
 
-        if learner.get("base_module_completed") != 1:
+        base_val = str(learner.get("base_module_completed")).strip()
+        if base_val not in ("0", "1"):
             return EligibilityResult(
                 eligible=False,
-                status="NOT_READY",
+                status="NEEDS_REVIEW",
                 program=program,
                 track=raw_track,
-                reason="DSML base modules are not completed.",
+                reason=f"DSML base_module_completed is not 0 or 1 ({base_val!r}).",
             )
+
+        # base_module_completed == 1 -> already done, exclude from the form.
+        if base_val == "1":
+            return EligibilityResult(
+                eligible=False,
+                status="COMPLETED_ELECTIVES",
+                program=program,
+                track=raw_track,
+                reason="DSML base_module_completed = 1 (already done) — excluded.",
+            )
+        # base_val == "0" -> eligible (still needs to choose).
 
     # ---------------------------------------------------------------
     # Academy core completion
