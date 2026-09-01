@@ -35,7 +35,7 @@ from modules.elective_runner import (
     _load_live,
     build_plan,
 )
-from modules.elective_schedule import CLOSE, REMIND, SKIP, WAIT
+from modules.elective_schedule import CLOSE, REMIND, SKIP, WAIT, _truthy
 
 INTAKE = os.getenv("ELECTIVE_INTAKE", "Sep26")
 DAILY_CAP = int(os.getenv("GMAIL_DAILY_CAP", "1500"))
@@ -173,6 +173,11 @@ def load(intake: str, today_iso: str) -> pd.DataFrame:
             "invited_date": sent or None,
             "enrolled_date": (str(t.get("enrolled_date") or "").strip() or None),
             "status": (str(t.get("status") or "").strip().lower() or None),
+            "shifted_done": (
+                _truthy(t.get("shifted"))
+                or str(t.get("status") or "").strip().lower()
+                in ("shifted", "done", "complete", "completed")
+            ),
             "responded": email_l in responded_norm,
             "responded_date": resp_date.get(email_l),
             "selected_bucket": lr.get("selected_bucket"),
@@ -246,7 +251,7 @@ with overview:
                 help=f"{remaining_invite:,} left at {DAILY_CAP}/day")
 
     st.subheader("Shifts")
-    shifted_n = int((f["status"] == "shifted").sum())
+    shifted_n = int(f["shifted_done"].sum())
     s = st.columns(2)
     s[0].metric("Pending to shift", f"{ready_n:,}",
                 help="Responded + batch resolved, awaiting the manual Admin-V2 move")
