@@ -24,7 +24,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from modules.elective_output import get_response_email_dates
+from modules.elective_output import get_form_personas, get_response_email_dates
 from modules.schedule import get_batches_with_modules
 from modules.elective_runner import (
     HANDED_OFF,
@@ -143,6 +143,7 @@ def load(intake: str, today_iso: str) -> pd.DataFrame:
     track_by_email = {str(r.get("email") or "").strip().lower(): r for r in tracking}
     action_by_email = {str(p.email or "").strip().lower(): p for p in plan}
     resp_date = dict(get_response_email_dates())
+    form_persona = get_form_personas()
 
     # batch name -> earliest module start date ("move before" this date)
     batch_start = {}
@@ -165,6 +166,7 @@ def load(intake: str, today_iso: str) -> pd.DataFrame:
             "email": lr.get("email"),
             "program": PROGRAM_LABEL.get(lr.get("program"), lr.get("program") or "—"),
             "persona": lr.get("track") or "—",
+            "form_persona": form_persona.get(email_l),
             "eligible": lr.get("form_status") == "FORM_REQUIRED",
             "not_ready": lr.get("eligibility_status") == "NOT_READY",
             "invited": bool(sent),
@@ -284,11 +286,13 @@ with operations:
     st.subheader("Responders to move — who → which batch → by when")
     st.caption("Each learner responded; move them to the batch shown, before the 'Move before' date (that batch's first class).")
     ready = f[f["action"].isin([SHIFT_READY, HANDED_OFF])][
-        ["email", "program", "persona", "selected_bucket", "resolved_batch", "move_before"]
+        ["email", "program", "persona", "form_persona", "selected_bucket", "resolved_batch", "move_before"]
     ].copy()
     ready["move_before"] = ready["move_before"].fillna("date TBA")
+    ready["form_persona"] = ready["form_persona"].fillna("—")
     ready = ready.rename(columns={
-        "email": "Learner email", "program": "Program", "persona": "Persona",
+        "email": "Learner email", "program": "Program",
+        "persona": "Persona (record)", "form_persona": "Persona (form)",
         "selected_bucket": "Chose bucket", "resolved_batch": "Move to batch",
         "move_before": "Move before",
     })
