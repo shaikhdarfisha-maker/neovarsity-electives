@@ -160,7 +160,7 @@ def check_eligibility(learner: dict) -> EligibilityResult:
         backend = ["backend_lld_1", "backend_lld_2", "backend_lld_3"]
         fullstack = ["fullstack_lld_1", "fullstack_lld_2", "fullstack_lld_3"]
 
-        missing_fields = [m for m in (backend + fullstack) if m not in learner]
+        missing_fields = [m for m in (backend + fullstack + ["hld"]) if m not in learner]
 
         if missing_fields:
             return EligibilityResult(
@@ -175,22 +175,26 @@ def check_eligibility(learner: dict) -> EligibilityResult:
                 ),
             )
 
-        # Core-complete once the learner finishes their track's LLD 1-3 —
-        # either the Backend OR the Fullstack sequence.
-        backend_done = all(_is_completed(learner.get(m)) for m in backend)
-        fullstack_done = all(_is_completed(learner.get(m)) for m in fullstack)
+        # Core-complete once the learner finishes their track's LLD 1-3
+        # (Backend OR Fullstack) AND High Level Design.
+        lld_done = (
+            all(_is_completed(learner.get(m)) for m in backend)
+            or all(_is_completed(learner.get(m)) for m in fullstack)
+        )
+        hld_done = _is_completed(learner.get("hld"))
 
-        if not (backend_done or fullstack_done):
+        if not (lld_done and hld_done):
+            missing_bits = []
+            if not lld_done:
+                missing_bits.append("LLD (Backend or Fullstack 1/2/3)")
+            if not hld_done:
+                missing_bits.append("HLD")
             return EligibilityResult(
                 eligible=False,
                 status="NOT_READY",
                 program=program,
                 track=raw_track,
-                reason=(
-                    "Core LLD modules incomplete: neither Backend "
-                    "(backend_lld_1/2/3) nor Fullstack (fullstack_lld_1/2/3) "
-                    "is fully completed."
-                ),
+                reason="Core modules incomplete: " + ", ".join(missing_bits) + ".",
             )
 
     # ---------------------------------------------------------------
