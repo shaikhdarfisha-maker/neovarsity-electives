@@ -166,13 +166,17 @@ def build_plan(
         key = str(email or "").strip().lower()
         responded = key in responded_norm or _truthy(row.get("responded"))
 
-        # No longer eligible (completed default electives, graduated, etc.) ->
-        # skip entirely: no invite, reminder, or shift, even if they responded.
-        lr = learner_index.get(key)
-        if lr is not None and lr.get("form_status") != "FORM_REQUIRED":
-            continue
-
         sent_blank = str(row.get("form_sent_date") or "").strip() == ""
+
+        # Exclusion rules only gate NOT-YET-INVITED learners. Anyone we've
+        # already sent the form to (day 0 recorded) stays in the flow to the
+        # end — reminders + shift/close if they respond — even if a newer
+        # exclusion rule would now drop them. We never pull back an invitation
+        # already sent. Newly-added exclusions apply going forward, to learners
+        # not yet invited.
+        lr = learner_index.get(key)
+        if sent_blank and lr is not None and lr.get("form_status") != "FORM_REQUIRED":
+            continue
 
         # Not yet invited (no day 0 recorded) and hasn't responded -> send the
         # initial invitation.
