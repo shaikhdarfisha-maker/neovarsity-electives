@@ -157,17 +157,10 @@ def check_eligibility(learner: dict) -> EligibilityResult:
     # ---------------------------------------------------------------
 
     else:
-        required_modules = [
-            "backend_lld_1",
-            "backend_lld_2",
-            "backend_lld_3",
-        ]
+        backend = ["backend_lld_1", "backend_lld_2", "backend_lld_3"]
+        fullstack = ["fullstack_lld_1", "fullstack_lld_2", "fullstack_lld_3"]
 
-        missing_fields = [
-            module
-            for module in required_modules
-            if module not in learner
-        ]
+        missing_fields = [m for m in (backend + fullstack) if m not in learner]
 
         if missing_fields:
             return EligibilityResult(
@@ -182,22 +175,21 @@ def check_eligibility(learner: dict) -> EligibilityResult:
                 ),
             )
 
-        incomplete_modules = [
-            module
-            for module in required_modules
-            if not _is_completed(learner.get(module))
-        ]
+        # Core-complete once the learner finishes their track's LLD 1-3 —
+        # either the Backend OR the Fullstack sequence.
+        backend_done = all(_is_completed(learner.get(m)) for m in backend)
+        fullstack_done = all(_is_completed(learner.get(m)) for m in fullstack)
 
-        if incomplete_modules:
+        if not (backend_done or fullstack_done):
             return EligibilityResult(
                 eligible=False,
                 status="NOT_READY",
                 program=program,
                 track=raw_track,
                 reason=(
-                    "Core modules incomplete: "
-                    + ", ".join(incomplete_modules)
-                    + "."
+                    "Core LLD modules incomplete: neither Backend "
+                    "(backend_lld_1/2/3) nor Fullstack (fullstack_lld_1/2/3) "
+                    "is fully completed."
                 ),
             )
 
