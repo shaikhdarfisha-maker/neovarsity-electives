@@ -26,13 +26,15 @@ _WRITE_SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 # Field -> accepted header spellings (case-insensitive).
 _FIELD_HEADERS = {
     "email": ("email", "learner email", "e-mail"),
+    "form_sent_date": ("form_sent_date", "form sent date", "sent date", "day0", "day 0"),
     "last_reminder_date": ("last_reminder_date", "last reminder date", "last reminder"),
     "status": ("status", "state"),
     "resolved_batch": ("resolved_batch", "resolved batch", "shift batch", "batch name"),
 }
 
-# Fields this module is allowed to write (never email/form_sent_date/responded).
-_WRITABLE = ("last_reminder_date", "status", "resolved_batch")
+# Fields this module is allowed to write (never email/responded).
+# form_sent_date is stamped when the initial invitation is actually sent.
+_WRITABLE = ("form_sent_date", "last_reminder_date", "status", "resolved_batch")
 
 
 def _worksheet(write: bool = False):

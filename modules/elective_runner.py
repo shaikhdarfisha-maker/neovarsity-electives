@@ -32,6 +32,7 @@ from modules.batch_master import _norm_bucket, _norm_program, resolve_batch
 from modules.elective_mailer import (
     DEFAULT_DAILY_CAP,
     Mailer,
+    build_initial_message,
     build_reminder_message,
 )
 from modules.schedule import get_batches_with_modules, schedule_for_learner
@@ -45,7 +46,8 @@ from modules.elective_schedule import (
     WAIT,
     WINDOW_DAYS,
     Decision,
-    plan_actions,
+    _truthy,
+    decide,
     shape_tracking_row,
 )
 
@@ -53,6 +55,7 @@ from modules.elective_schedule import (
 SHIFT_READY = "SHIFT_READY"      # responder + resolved batch name -> ready for V2
 SHIFT_BLOCKED = "SHIFT_BLOCKED"  # responder but cannot proceed (report, do nothing)
 ON_DEFAULT = "ON_DEFAULT"        # responder chose their default bucket -> already on it, no shift
+INVITE = "INVITE"                # eligible, not yet invited -> send initial form invitation
 
 
 @dataclass
@@ -150,6 +153,7 @@ def build_plan(
     `learner_index` maps lower-cased email -> {program, track, selected_bucket,
     available_buckets}. Pure — no network, so it is unit-testable offline.
     """
+    responded_norm = {e.strip().lower() for e in responded_emails}
     # email -> the batch name we recorded when the learner was handed off.
     handed_off_batch = {
         str(r.get("email") or "").strip().lower(): r.get("resolved_batch")
@@ -157,10 +161,32 @@ def build_plan(
     }
 
     plan: list[PlanItem] = []
-    for email, decision in plan_actions(
-        tracking_rows, responded_emails=responded_emails, today=today
-    ):
+    for row in tracking_rows:
+        email = row.get("email")
         key = str(email or "").strip().lower()
+        responded = key in responded_norm or _truthy(row.get("responded"))
+
+        sent_blank = str(row.get("form_sent_date") or "").strip() == ""
+
+        # Not yet invited (no day 0 recorded) and hasn't responded -> send the
+        # initial invitation.
+        if sent_blank and not responded:
+            plan.append(PlanItem(email, INVITE,
+                "Eligible, not yet invited — send initial form invitation.",
+                day_number=None))
+            continue
+
+        # A response is honoured even if it arrived before a formal invite:
+        # use today as a day-0 stand-in so it isn't skipped for a blank date.
+        eff_sent = today.isoformat() if sent_blank else row.get("form_sent_date")
+        decision = decide(
+            form_sent_date=eff_sent,
+            responded=responded,
+            shifted=_truthy(row.get("shifted")),
+            status=row.get("status"),
+            last_reminder_date=row.get("last_reminder_date"),
+            today=today,
+        )
         if decision.kind == SHIFT:
             plan.append(_resolve_shift(
                 email, decision, learner_index.get(key), batch_rows, intake,
@@ -188,7 +214,7 @@ def summarize_plan(plan: list[PlanItem]) -> dict[str, int]:
 
 def format_plan(plan: list[PlanItem], *, intake: str, today: date) -> str:
     counts = summarize_plan(plan)
-    order = [SHIFT_READY, REMIND, HANDED_OFF, CLOSE, SHIFT_BLOCKED, ON_DEFAULT, SKIP, WAIT]
+    order = [INVITE, SHIFT_READY, REMIND, HANDED_OFF, CLOSE, SHIFT_BLOCKED, ON_DEFAULT, SKIP, WAIT]
     lines = [
         "=" * 66,
         f"ELECTIVE DAILY RUN — DRY RUN (intake={intake}, today={today.isoformat()})",
@@ -219,6 +245,8 @@ def format_plan(plan: list[PlanItem], *, intake: str, today: date) -> str:
     block("SHIFT BLOCKED (needs attention)", SHIFT_BLOCKED)
     block("SKIP (bad tracking data)", SKIP)
     # These are the quiet majority — count only, don't list.
+    if counts.get(INVITE):
+        lines.append(f"INVITE (send initial form invitation): {counts[INVITE]}")
     if counts.get(ON_DEFAULT):
         lines.append(f"ON DEFAULT (chose default bucket, no shift needed): {counts[ON_DEFAULT]}")
     if counts.get(WAIT):
@@ -304,38 +332,46 @@ def run(
     )
     print(format_plan(plan, intake=intake, today=today))
 
+    invite = [p for p in plan if p.action == INVITE]
     remind = [p for p in plan if p.action == REMIND]
     close = [p for p in plan if p.action == CLOSE]
     shift_ready = [p for p in plan if p.action == SHIFT_READY]
     on_default = [p for p in plan if p.action == ON_DEFAULT]
     cap = DEFAULT_DAILY_CAP if daily_cap is None else daily_cap
 
-    # Build one personalized reminder per learner: their own program+persona
-    # bucket schedule, so nobody sees other programs'/personas' schedules.
+    # Personalized emails: each learner sees only their own program+persona
+    # bucket schedule.
     url = form_url or _get_form_url()
-    batches = get_batches_with_modules() if remind else []
-    messages = []
-    for p in remind:
-        learner = learner_index.get((p.email or "").strip().lower(), {})
-        sched = schedule_for_learner(
+    batches = get_batches_with_modules() if (invite or remind) else []
+
+    def _sched(email: str) -> str:
+        learner = learner_index.get((email or "").strip().lower(), {})
+        return schedule_for_learner(
             program=learner.get("program", ""),
             track=learner.get("track", ""),
             batches=batches,
         )
+
+    messages = []
+    for p in invite:
+        messages.append(build_initial_message(
+            p.email, form_url=url, days_total=WINDOW_DAYS, schedule_text=_sched(p.email),
+        ))
+    for p in remind:
         days_left = (WINDOW_DAYS - p.day_number) if isinstance(p.day_number, int) else None
         messages.append(build_reminder_message(
-            p.email, form_url=url, days_left=days_left, schedule_text=sched,
+            p.email, form_url=url, days_left=days_left, schedule_text=_sched(p.email),
         ))
+
     report = Mailer(dry_run=dry_run, daily_cap=cap).send_batch(messages)
     print()
-    print("REMINDERS:", report.summary())
+    print("EMAILS:", report.summary(), f"(invites={len(invite)}, reminders={len(remind)})")
 
     if dry_run:
         print(
-            f"(dry-run) would stamp last_reminder_date on up to {len(remind)} "
-            f"learner(s), mark {len(shift_ready)} as pending_shift (handed off), "
-            f"{len(on_default)} as no_change (on default), "
-            f"and set status=closed on {len(close)}."
+            f"(dry-run) would: send {len(invite)} initial invite(s), "
+            f"{len(remind)} reminder(s); mark {len(shift_ready)} pending_shift, "
+            f"{len(on_default)} no_change, {len(close)} closed."
         )
         return plan
 
@@ -344,18 +380,17 @@ def run(
 
     sent = {email for email, status in report.log if status == "SENT"}
     updates: dict[str, dict[str, str]] = {}
+    for p in invite:
+        if p.email in sent:  # stamp day 0 only once the invite actually went out
+            updates.setdefault(p.email, {})["form_sent_date"] = today.isoformat()
     for p in remind:
         if p.email in sent:
             updates.setdefault(p.email, {})["last_reminder_date"] = today.isoformat()
     for p in shift_ready:
-        # Hand-off recorded so the same learner isn't re-listed as new tomorrow;
-        # the human does the actual admin-UI shift, then sets status=shifted.
         updates.setdefault(p.email, {})["status"] = PENDING_SHIFT_STATUS
         if p.batch_name:
             updates[p.email]["resolved_batch"] = p.batch_name
     for p in on_default:
-        # Chose their default bucket — nothing to move; mark terminal so they
-        # aren't re-evaluated each day.
         updates.setdefault(p.email, {})["status"] = "no_change"
     for p in close:
         updates.setdefault(p.email, {})["status"] = "closed"
