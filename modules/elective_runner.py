@@ -452,14 +452,17 @@ def run(
     for p in close:
         updates.setdefault(p.email, {})["status"] = "closed"
 
-    # Record the bucket each responder chose (A/B/C) so the Form Tracking sheet
-    # shows who responded with which bucket — for every responder we can map.
+    # Record the bucket each responder chose so the Form Tracking sheet shows
+    # who responded with which bucket. Store the FULL option text they picked
+    # (e.g. "Elective Bucket A - (Advance Programming Concepts / ...)"), falling
+    # back to the A/B/C key if the raw text isn't available.
     responded_norm = {e.strip().lower() for e in responded_emails}
     for p in plan:
         key = str(p.email or "").strip().lower()
         if key not in responded_norm:
             continue
-        bucket = p.selected_bucket or (learner_index.get(key) or {}).get("selected_bucket")
+        lr = learner_index.get(key) or {}
+        bucket = lr.get("selected_bucket_raw") or p.selected_bucket or lr.get("selected_bucket")
         if bucket:
             updates.setdefault(p.email, {})["chosen_bucket"] = bucket
 
