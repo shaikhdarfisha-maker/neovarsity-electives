@@ -24,6 +24,11 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# Bring Streamlit Cloud secrets into env + credential files before importing the
+# modules below (they read os.getenv / open data/*.json at import time).
+# No-op locally, where .env and data/*.json already exist.
+import cloud_secrets  # noqa: E402,F401
+
 from modules.elective_output import get_form_personas, get_response_email_dates
 from modules.schedule import get_batches_with_modules
 from modules.elective_runner import (

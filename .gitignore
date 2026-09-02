@@ -5,6 +5,7 @@ __pycache__/
 venv/
 
 # Environment / secrets — NEVER commit
+.streamlit/secrets.toml
 .env
 data/service_account.json
 data/service_account.b64
