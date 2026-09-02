@@ -1,9 +1,14 @@
 """
 Read the graduated / excluded learner list.
 
-An append-only tab (default "Excluded") in the Elective workbook lists learners
-who must NOT receive the elective form or be processed (e.g. already graduated).
-Add rows to exclude more learners over time — no code change needed.
+A tab (default "excluded sheet") in the Elective workbook lists learners who
+must NOT receive the elective form or be processed (e.g. already graduated).
+
+IMPORTANT: that tab is populated by a live =IMPORTRANGE() formula mirroring an
+external graduated-learners sheet — it is NOT a manual list. NEVER write/append
+to it: a manual cell collides with the formula's spill range and breaks the
+whole import (#REF!). To exclude a one-off address (e.g. an operator test
+submission), add it to _ALWAYS_EXCLUDE below instead.
 """
 
 from __future__ import annotations
@@ -25,6 +30,13 @@ EXCLUDED_TAB = os.getenv("EXCLUDED_TAB", "excluded sheet")
 
 _EMAIL_HEADERS = {"email", "learner email", "e-mail"}
 
+# Addresses to always exclude, on top of the IMPORTRANGE'd graduated list.
+# Kept in code because the excluded-sheet tab is a formula spill and cannot be
+# written to. Use for operator/test submissions that must never be counted.
+_ALWAYS_EXCLUDE = {
+    "darfisha.shaikh@scaler.com",  # operator's own test form submission
+}
+
 
 def get_excluded_emails() -> set[str]:
     """Return the set of lower-cased emails to exclude. Empty if no tab/config.
@@ -32,25 +44,25 @@ def get_excluded_emails() -> set[str]:
     Reads raw values (not get_all_records) so it tolerates blank/duplicate
     header cells that a maintained graduated-learners export often has.
     """
+    out: set[str] = set(_ALWAYS_EXCLUDE)
     if not SHEET_ID:
-        return set()
+        return out
     creds = Credentials.from_service_account_file(SERVICE_ACCOUNT_FILE, scopes=SCOPES)
     ss = gspread.authorize(creds, http_client=BackOffHTTPClient).open_by_key(SHEET_ID)
     try:
         ws = ss.worksheet(EXCLUDED_TAB)
     except gspread.WorksheetNotFound:
-        return set()
+        return out
 
     values = ws.get_all_values()
     if not values:
-        return set()
+        return out
 
     header = [h.strip().lower() for h in values[0]]
     email_i = next((i for i, h in enumerate(header) if h in _EMAIL_HEADERS), None)
     if email_i is None:
-        return set()
+        return out
 
-    out: set[str] = set()
     for row in values[1:]:
         if email_i < len(row):
             email = row[email_i].strip().lower()
