@@ -46,6 +46,7 @@ from modules.elective_schedule import (
     WAIT,
     WINDOW_DAYS,
     Decision,
+    _parse_date,
     _truthy,
     decide,
     shape_tracking_row,
@@ -366,6 +367,24 @@ def run(
     on_default = [p for p in plan if p.action == ON_DEFAULT]
     cap = DEFAULT_DAILY_CAP if daily_cap is None else daily_cap
 
+    # Same-day guard: the daily cap is per CALENDAR DAY, not per run. Count
+    # emails already sent today (invites stamp form_sent_date, reminders stamp
+    # last_reminder_date) and shrink today's remaining allowance, so a second
+    # run in one day (e.g. a missed job catching up after a manual run) can
+    # never push the day's total past the cap.
+    already_today = 0
+    for r in tracking_rows:
+        if _parse_date(r.get("form_sent_date")) == today:
+            already_today += 1
+        if _parse_date(r.get("last_reminder_date")) == today:
+            already_today += 1
+    effective_cap = max(0, cap - already_today)
+    if already_today:
+        print(
+            f"SAME-DAY GUARD: {already_today} email(s) already sent today; "
+            f"remaining allowance {effective_cap} of {cap}."
+        )
+
     tracked_now = {str(r.get("email") or "").strip().lower() for r in tracking_rows}
     newly_eligible = [p for p in invite
                       if str(p.email or "").strip().lower() not in tracked_now]
@@ -394,7 +413,7 @@ def run(
             p.email, form_url=url, days_left=days_left, schedule_text=_sched(p.email),
         ))
 
-    report = Mailer(dry_run=dry_run, daily_cap=cap).send_batch(messages)
+    report = Mailer(dry_run=dry_run, daily_cap=effective_cap).send_batch(messages)
     print()
     print("EMAILS:", report.summary(), f"(invites={len(invite)}, reminders={len(remind)})")
 
