@@ -31,10 +31,14 @@ EXCLUDED_TAB = os.getenv("EXCLUDED_TAB", "excluded sheet")
 _EMAIL_HEADERS = {"email", "learner email", "e-mail"}
 
 # Addresses to always exclude, on top of the IMPORTRANGE'd graduated list.
-# Kept in code because the excluded-sheet tab is a formula spill and cannot be
-# written to. Use for operator/test submissions that must never be counted.
+# Sourced from ALWAYS_EXCLUDE_EMAILS (comma-separated) so no personal address is
+# hard-coded in this (public) repo — set it in .env locally and in the Streamlit
+# secret on cloud. Use for operator/test submissions that must never be counted.
+# (The excluded-sheet tab is an IMPORTRANGE formula spill and cannot be written to.)
 _ALWAYS_EXCLUDE = {
-    "darfisha.shaikh@scaler.com",  # operator's own test form submission
+    e.strip().lower()
+    for e in os.getenv("ALWAYS_EXCLUDE_EMAILS", "").split(",")
+    if e.strip()
 }
 
 

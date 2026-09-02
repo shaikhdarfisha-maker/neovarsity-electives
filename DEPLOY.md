@@ -35,8 +35,11 @@ In Terminal, print each file and keep the output handy (you'll paste them in ste
 
 ### 4. Paste the secrets
 - In **Advanced settings → Secrets** (or later: app → **⋮ → Settings → Secrets**),
-  paste the block from `.streamlit/secrets.toml.example`, filling in:
-  - the ID values (already correct in the example),
+  paste the block from `.streamlit/secrets.toml.example`, filling in the real
+  values (ask Claude to print the filled-in block, or copy from your local
+  `.env` + `data/*.json`):
+  - the IDs: `ELECTIVE_GOOGLE_SHEET_ID`, `ELECTIVE_FORM_ID`, `FORM_TRACKING_GID`,
+    and `ALWAYS_EXCLUDE_EMAILS` (= your operator/test email),
   - `service_account_json` = the full output of `cat data/service_account.json`,
   - `oauth_token_json` = the full output of `cat data/oauth_token.json`.
 - Click **Save**.
