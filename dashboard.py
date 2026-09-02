@@ -54,6 +54,27 @@ SHEET_URL = (
 )
 PROGRAM_LABEL = {"academy": "Academy", "dsml": "DSML"}
 
+# Password gate — protects learner PII on the deployed (public-URL) app. Set
+# DASHBOARD_PASSWORD in the Streamlit secret. If unset (e.g. local dev), the
+# dashboard is open. Call _require_password() before any learner data loads.
+_DASHBOARD_PASSWORD = os.getenv("DASHBOARD_PASSWORD", "")
+
+
+def _require_password() -> None:
+    if not _DASHBOARD_PASSWORD:
+        return  # no password configured (local dev) -> open
+    if st.session_state.get("_authed"):
+        return
+    st.markdown("### 🔒 Neovarsity Electives")
+    pw = st.text_input("Enter password to view", type="password")
+    if pw and pw == _DASHBOARD_PASSWORD:
+        st.session_state["_authed"] = True
+        st.rerun()
+    elif pw:
+        st.error("Incorrect password.")
+    st.stop()
+
+
 st.set_page_config(
     page_title="Neovarsity Electives",
     page_icon="https://www.scaler.com/favicon.ico",
@@ -222,6 +243,8 @@ head = st.columns([3, 1])
 head[0].caption(f"Intake **{INTAKE}** · live from the Elective sheet")
 if head[1].button("🔄 Refresh data", width="stretch"):
     load.clear()
+
+_require_password()
 
 try:
     df = load(INTAKE, date.today().isoformat())
