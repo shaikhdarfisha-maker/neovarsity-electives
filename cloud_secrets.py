@@ -60,7 +60,11 @@ def _materialize() -> None:
         value = secrets[secret_key]
         content = value if isinstance(value, str) else json.dumps(dict(value))
         target = pathlib.Path(path)
-        target.write_text(content)
+        # Never clobber a real local credential file — only write on cloud where
+        # it doesn't exist. (Prevents corrupting local data/*.json when a
+        # secrets.toml happens to be present during local dev.)
+        if not target.exists():
+            target.write_text(content)
         if env_key:
             os.environ.setdefault(env_key, path)
 
