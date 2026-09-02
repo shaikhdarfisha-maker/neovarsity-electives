@@ -3,7 +3,7 @@ One-time Gmail authorization for the elective reminder SENDER.
 
 Reminders are sent by whichever Google account authorizes this token, so run
 this signed in as the account you want reminders to come FROM
-(darfisha.shaikh@scaler.com). It requests only the gmail.send permission and
+(set via GMAIL_SENDER). It requests only the gmail.send permission and
 saves a SEPARATE token (data/gmail_token.json), leaving the Forms token
 (data/oauth_token.json, used to read responses) untouched.
 
@@ -25,7 +25,7 @@ SCOPES = ["https://www.googleapis.com/auth/gmail.send"]
 
 CLIENT_SECRETS = os.getenv("GOOGLE_OAUTH_CLIENT", "data/oauth_client.json")
 TOKEN_PATH = os.getenv("GMAIL_OAUTH_TOKEN", "data/gmail_token.json")
-SENDER_HINT = os.getenv("GMAIL_SENDER", "darfisha.shaikh@scaler.com")
+SENDER_HINT = os.getenv("GMAIL_SENDER", "your.sender@example.com")
 
 
 def main() -> None:
