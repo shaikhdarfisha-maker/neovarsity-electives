@@ -33,11 +33,13 @@ _FIELD_HEADERS = {
     "status": ("status", "state"),
     "resolved_batch": ("resolved_batch", "resolved batch", "shift batch", "batch name"),
     "enrolled_date": ("enrolled_date", "enrolled date", "added_on", "added on", "eligible_since"),
+    "chosen_bucket": ("chosen_bucket", "chosen bucket", "responded bucket", "bucket chosen", "selected bucket"),
 }
 
 # Fields this module is allowed to write (never email/responded).
 # form_sent_date is stamped when the initial invitation is actually sent.
-_WRITABLE = ("form_sent_date", "last_reminder_date", "status", "resolved_batch", "enrolled_date")
+_WRITABLE = ("form_sent_date", "last_reminder_date", "status", "resolved_batch",
+             "enrolled_date", "chosen_bucket")
 
 
 def _worksheet(write: bool = False):
