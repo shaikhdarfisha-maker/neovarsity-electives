@@ -165,6 +165,18 @@ def build_output() -> list[dict[str, Any]]:
             "form_reason": None,
         }
 
+        # Parse what the learner picked (if they responded) up front, so it is
+        # available even for not-eligible responders surfaced in "Needs
+        # attention" (they replied but their record now excludes them).
+        response = form_responses.get((row["email"] or "").strip().lower())
+        if response:
+            row["selected_bucket"] = get_selected_bucket(
+                response, program=eligibility.program, track=eligibility.track,
+            )
+            row["selected_bucket_raw"] = get_selected_bucket_raw(
+                response, program=eligibility.program, track=eligibility.track,
+            )
+
         # Graduated / excluded learners never receive the form.
         if (row["email"] or "").strip().lower() in excluded:
             row["form_status"] = "EXCLUDED"
@@ -192,19 +204,6 @@ def build_output() -> list[dict[str, Any]]:
             ),
             default_bucket=eligibility.default_bucket,
         )
-
-        response = form_responses.get((row["email"] or "").strip().lower())
-        if response:
-            row["selected_bucket"] = get_selected_bucket(
-                response,
-                program=eligibility.program,
-                track=eligibility.track,
-            )
-            row["selected_bucket_raw"] = get_selected_bucket_raw(
-                response,
-                program=eligibility.program,
-                track=eligibility.track,
-            )
 
         row["available_buckets"] = bucket_options.buckets
         row["default_bucket"] = bucket_options.default_bucket

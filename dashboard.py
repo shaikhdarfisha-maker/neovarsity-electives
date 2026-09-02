@@ -181,6 +181,7 @@ def load(intake: str, today_iso: str) -> pd.DataFrame:
             "invited_date": sent or None,
             "enrolled_date": (str(t.get("enrolled_date") or "").strip() or None),
             "status": (str(t.get("status") or "").strip().lower() or None),
+            "last_reminder_date": (str(t.get("last_reminder_date") or "").strip() or None),
             "shifted_done": (
                 str(t.get("status") or "").strip().lower()
                 in ("shifted", "done", "complete", "completed")
@@ -188,6 +189,10 @@ def load(intake: str, today_iso: str) -> pd.DataFrame:
             "responded": email_l in responded_norm,
             "responded_date": resp_date.get(email_l),
             "selected_bucket": lr.get("selected_bucket"),
+            "selected_bucket_raw": lr.get("selected_bucket_raw"),
+            "elig_status": lr.get("eligibility_status"),
+            "elig_reason": lr.get("eligibility_reason"),
+            "form_status": lr.get("form_status"),
             "resolved_batch": (rb := (getattr(p, "batch_name", None) if p else None)),
             "move_before": (
                 batch_start[str(rb).strip()].date().isoformat()
@@ -279,6 +284,19 @@ with overview:
         f"+ Shifted ({shifted_n}) + No move needed ({nomove_n})."
     )
 
+    st.subheader("Reminders")
+    rm = st.columns(3)
+    remind_due = int((f["action"] == REMIND).sum())
+    reminded_once = int(f["last_reminder_date"].notna().sum())
+    awaiting = int((f["invited"] & ~f["responded"]
+                    & (f["status"].fillna("") != "closed")).sum())
+    rm[0].metric("Reminders due today", f"{remind_due:,}",
+                 help="Non-responders due an alternate-day reminder in today's run")
+    rm[1].metric("Reminded at least once", f"{reminded_once:,}",
+                 help="Invited learners who have received one or more reminders")
+    rm[2].metric("Awaiting response", f"{awaiting:,}",
+                 help="Invited, not yet responded, still inside the 15-day window")
+
     st.subheader("New this week (last 7 days)")
     cutoff = pd.Timestamp(date.today()) - pd.Timedelta(days=7)
 
@@ -356,7 +374,25 @@ with operations:
         st.link_button("📄 View the data in Google Sheet", SHEET_URL)
 
     st.subheader("Needs attention — manual review")
-    blocked = f[f["action"] == SHIFT_BLOCKED][["email", "selected_bucket", "reason"]]
-    blocked = blocked.rename(columns={"email": "Email", "selected_bucket": "Bucket", "reason": "Reason"})
-    st.dataframe(blocked.style.set_properties(**{"background-color": "#FEF2F2", "color": "#991B1B"}),
-                 width="stretch", hide_index=True)
+    st.caption("These learners replied but couldn't be auto-placed. Each row says what they picked and why it needs a human.")
+    blk = f[f["action"] == SHIFT_BLOCKED].copy()
+
+    def _why(r):
+        fs = r.get("form_status")
+        if fs in ("NOT_ELIGIBLE", "EXCLUDED"):
+            reason = r.get("elig_reason") or "their record now marks them not eligible"
+            return f"Replied, but record now marks them not eligible — {reason}"
+        return r.get("reason") or "Needs manual review."
+
+    if blk.empty:
+        st.caption("Nothing needs attention right now. 🎉")
+    else:
+        blk["Why it needs attention"] = blk.apply(_why, axis=1)
+        blk["Chose"] = blk["selected_bucket"].fillna("—")
+        show = blk[["email", "persona", "Chose", "Why it needs attention"]].rename(
+            columns={"email": "Email", "persona": "Persona"})
+        st.dataframe(
+            show.style.set_properties(**{"background-color": "#FEF2F2", "color": "#991B1B"}),
+            width="stretch", hide_index=True,
+            column_config={"Why it needs attention": st.column_config.TextColumn(width="large")},
+        )
