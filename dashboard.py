@@ -228,8 +228,16 @@ f = df[df["program"].isin(sel_prog) & df["persona"].isin(sel_persona)].copy()
 # Shared figures
 elig_n = int(f["eligible"].sum())
 inv_n = int(f["invited"].sum())
-resp_n = int((f["eligible"] & f["responded"]).sum())
-ready_n = int(f["action"].isin([SHIFT_READY, HANDED_OFF]).sum())
+# Responder funnel — every responder lands in exactly one bucket so the tiles
+# reconcile: Responded = Pending to shift + Shifted (done) + No move needed.
+resp_pop = f[f["responded"]]
+resp_n = int(len(resp_pop))
+shifted_n = int(resp_pop["shifted_done"].sum())
+# Pending to shift now INCLUDES those needing review (responded but bucket not
+# auto-resolved yet) — they still have to be moved, just need a manual look.
+ready_n = int(resp_pop["action"].isin([SHIFT_READY, HANDED_OFF, SHIFT_BLOCKED]).sum())
+review_n = int((resp_pop["action"] == SHIFT_BLOCKED).sum())
+nomove_n = max(0, resp_n - shifted_n - ready_n)
 remaining_invite = max(0, elig_n - inv_n)
 
 overview, operations = st.tabs(["📊 Overview", "🛠 Operations"])
@@ -250,12 +258,18 @@ with overview:
                 help=f"{remaining_invite:,} left at {DAILY_CAP}/day")
 
     st.subheader("Shifts")
-    shifted_n = int(f["shifted_done"].sum())
-    s = st.columns(2)
+    s = st.columns(3)
     s[0].metric("Pending to shift", f"{ready_n:,}",
-                help="Responded + batch resolved, awaiting the manual Admin-V2 move")
+                help="Responders awaiting the manual Admin-V2 move — includes "
+                     f"{review_n:,} needing review (bucket not auto-resolved yet)")
     s[1].metric("Shifted (done)", f"{shifted_n:,}",
                 help="Learners marked status=shifted in Form Tracking")
+    s[2].metric("No move needed", f"{nomove_n:,}",
+                help="Responded but stay put — chose their default bucket / already settled")
+    st.caption(
+        f"Responded ({resp_n}) = Pending to shift ({ready_n}) "
+        f"+ Shifted ({shifted_n}) + No move needed ({nomove_n})."
+    )
 
     st.subheader("New this week (last 7 days)")
     cutoff = pd.Timestamp(date.today()) - pd.Timedelta(days=7)
@@ -274,9 +288,8 @@ with overview:
     st.progress(min(pct, 1.0), text=f"Invited {inv_n:,} of {elig_n:,} eligible ({pct*100:.0f}%)")
 
     st.subheader("By program & persona")
-    f["_resp_elig"] = f["eligible"] & f["responded"]
     grp = f.groupby(["program", "persona"]).agg(
-        Eligible=("eligible", "sum"), Invited=("invited", "sum"), Responded=("_resp_elig", "sum"),
+        Eligible=("eligible", "sum"), Invited=("invited", "sum"), Responded=("responded", "sum"),
     ).reset_index()
     grp["Response %"] = (100 * grp["Responded"] / grp["Invited"].where(grp["Invited"] > 0)).round().fillna(0).astype(int)
     grp = grp[grp["Eligible"] > 0].rename(columns={"program": "Program", "persona": "Persona"})
