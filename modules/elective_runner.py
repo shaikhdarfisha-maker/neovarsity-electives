@@ -365,6 +365,7 @@ def run(
     close = [p for p in plan if p.action == CLOSE]
     shift_ready = [p for p in plan if p.action == SHIFT_READY]
     on_default = [p for p in plan if p.action == ON_DEFAULT]
+    blocked = [p for p in plan if p.action == SHIFT_BLOCKED]
     cap = DEFAULT_DAILY_CAP if daily_cap is None else daily_cap
 
     # Same-day guard: the daily cap is per CALENDAR DAY, not per run. Count
@@ -451,6 +452,11 @@ def run(
         updates.setdefault(p.email, {})["status"] = "no_change"
     for p in close:
         updates.setdefault(p.email, {})["status"] = "closed"
+    # Responded but the bucket couldn't be auto-resolved -> mark "responded" so
+    # the sheet shows they replied (not still "open"). Non-terminal on purpose:
+    # they still need a manual look (they surface in "Needs attention").
+    for p in blocked:
+        updates.setdefault(p.email, {})["status"] = "responded"
 
     # Record the bucket each responder chose so the Form Tracking sheet shows
     # who responded with which bucket. Store the FULL option text they picked
