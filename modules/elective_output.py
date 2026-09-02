@@ -28,7 +28,12 @@ from dotenv import load_dotenv
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
-from modules.elective_response import get_answer, get_email, get_selected_bucket
+from modules.elective_response import (
+    get_answer,
+    get_email,
+    get_selected_bucket,
+    get_selected_bucket_raw,
+)
 
 from modules.elective_data import get_all_learners
 from modules.elective_engine import check_eligibility, classify_academy_flavor
@@ -150,6 +155,7 @@ def build_output() -> list[dict[str, Any]]:
             "available_buckets": None,
             "default_bucket": eligibility.default_bucket,
             "selected_bucket": None,
+            "selected_bucket_raw": None,
             "academy_flavor": (
                 classify_academy_flavor(learner)
                 if eligibility.program == "academy"
@@ -190,6 +196,11 @@ def build_output() -> list[dict[str, Any]]:
         response = form_responses.get((row["email"] or "").strip().lower())
         if response:
             row["selected_bucket"] = get_selected_bucket(
+                response,
+                program=eligibility.program,
+                track=eligibility.track,
+            )
+            row["selected_bucket_raw"] = get_selected_bucket_raw(
                 response,
                 program=eligibility.program,
                 track=eligibility.track,

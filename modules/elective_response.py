@@ -50,39 +50,49 @@ def normalize_bucket_selection(selected: Optional[str]) -> Optional[str]:
     return selected.strip()
 
 
+def _bucket_question_id(program: str, track: str) -> Optional[str]:
+    """The form question ID that holds this program/track's bucket choice."""
+    if program == "academy":
+        if track in {"Beg", "Intermediate"}:
+            return BUCKET_QUESTION_IDS["academy_beginner_intermediate"]
+        if track == "Advanced":
+            return BUCKET_QUESTION_IDS["academy_advanced"]
+        return None
+
+    if program == "dsml":
+        if track == "Beg":
+            return BUCKET_QUESTION_IDS["dsml_beginner"]
+        if track == "Int/Adv":
+            return BUCKET_QUESTION_IDS["dsml_intermediate_advanced"]
+        return None
+
+    return None
+
+
+def get_selected_bucket_raw(
+    response: dict[str, Any],
+    *,
+    program: str,
+    track: str,
+) -> Optional[str]:
+    """The full option text the learner picked, e.g.
+    'Elective Bucket A - (Advance Programming Concepts / ...)'. Kept verbatim
+    for human-readable display; use get_selected_bucket() for the A/B/C key."""
+    question_id = _bucket_question_id(program, track)
+    if not question_id:
+        return None
+    answer = get_answer(response, question_id)
+    return answer.strip() if answer else None
+
+
 def get_selected_bucket(
     response: dict[str, Any],
     *,
     program: str,
     track: str,
 ) -> Optional[str]:
-    """Extract the bucket selected for the learner's program/track."""
-
-    if program == "academy":
-        if track in {"Beg", "Intermediate"}:
-            question_id = BUCKET_QUESTION_IDS[
-                "academy_beginner_intermediate"
-            ]
-        elif track == "Advanced":
-            question_id = BUCKET_QUESTION_IDS[
-                "academy_advanced"
-            ]
-        else:
-            return None
-
-    elif program == "dsml":
-        if track == "Beg":
-            question_id = BUCKET_QUESTION_IDS[
-                "dsml_beginner"
-            ]
-        elif track == "Int/Adv":
-            question_id = BUCKET_QUESTION_IDS[
-                "dsml_intermediate_advanced"
-            ]
-        else:
-            return None
-
-    else:
+    """Extract the bucket selected for the learner's program/track (A/B/C key)."""
+    question_id = _bucket_question_id(program, track)
+    if not question_id:
         return None
-
     return normalize_bucket_selection(get_answer(response, question_id))
