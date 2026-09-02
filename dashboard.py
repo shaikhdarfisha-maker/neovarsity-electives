@@ -39,6 +39,14 @@ from modules.elective_schedule import CLOSE, REMIND, SKIP, WAIT
 
 INTAKE = os.getenv("ELECTIVE_INTAKE", "Sep26")
 DAILY_CAP = int(os.getenv("GMAIL_DAILY_CAP", "1500"))
+
+# Direct link to the Form Tracking tab (the data behind the operations table).
+_SHEET_ID = os.getenv("ELECTIVE_GOOGLE_SHEET_ID", "")
+_FORM_TRACKING_GID = os.getenv("FORM_TRACKING_GID", "2044079859")
+SHEET_URL = (
+    f"https://docs.google.com/spreadsheets/d/{_SHEET_ID}/edit#gid={_FORM_TRACKING_GID}"
+    if _SHEET_ID else ""
+)
 PROGRAM_LABEL = {"academy": "Academy", "dsml": "DSML"}
 
 st.set_page_config(
@@ -344,9 +352,8 @@ with operations:
 
     st.dataframe(ready.style.map(_move_color, subset=["Move before"]),
                  width="stretch", hide_index=True)
-    if not ready.empty:
-        st.download_button("⬇ Download this list (CSV)", ready.to_csv(index=False),
-                           "responders_to_move.csv", "text/csv")
+    if SHEET_URL:
+        st.link_button("📄 View the data in Google Sheet", SHEET_URL)
 
     st.subheader("Needs attention — manual review")
     blocked = f[f["action"] == SHIFT_BLOCKED][["email", "selected_bucket", "reason"]]
