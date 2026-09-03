@@ -181,6 +181,8 @@ _TRACK_HEADER_ALIASES = {
     "resolved_batch": ("resolved_batch", "resolved batch", "shift batch", "batch name"),
     "enrolled_date": ("enrolled_date", "enrolled date", "added_on", "added on", "eligible_since"),
     "chosen_bucket": ("chosen_bucket", "chosen bucket", "responded bucket", "bucket chosen", "selected bucket"),
+    "reminder_count": ("reminder_count", "reminder count", "reminders sent", "no of reminders"),
+    "reminder_dates": ("reminder_dates", "reminder dates", "reminders sent on", "all reminders"),
 }
 
 
