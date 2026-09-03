@@ -403,15 +403,17 @@ def run(
             batches=batches,
         )
 
+    # Reminders first, THEN new invites — so the daily cap never starves
+    # time-sensitive alternate-day reminders in favour of (rolling) new invites.
     messages = []
-    for p in invite:
-        messages.append(build_initial_message(
-            p.email, form_url=url, days_total=WINDOW_DAYS, schedule_text=_sched(p.email),
-        ))
     for p in remind:
         days_left = (WINDOW_DAYS - p.day_number) if isinstance(p.day_number, int) else None
         messages.append(build_reminder_message(
             p.email, form_url=url, days_left=days_left, schedule_text=_sched(p.email),
+        ))
+    for p in invite:
+        messages.append(build_initial_message(
+            p.email, form_url=url, days_total=WINDOW_DAYS, schedule_text=_sched(p.email),
         ))
 
     report = Mailer(dry_run=dry_run, daily_cap=effective_cap).send_batch(messages)
@@ -480,9 +482,104 @@ def run(
     return plan
 
 
+def send_now(
+    intake: str,
+    kind: str,
+    *,
+    today: date,
+    daily_cap: Optional[int] = None,
+    form_url: Optional[str] = None,
+) -> dict:
+    """Send ONLY invites or ONLY reminders, live — for a one-click UI action.
+
+    kind: "invite" or "reminder". Shares the per-calendar-day cap with any other
+    sends today, dedups, writes the matching stamp (form_sent_date /
+    last_reminder_date), and for invites enrols newly-eligible learners first.
+    Returns a small summary dict. Does not touch shift/close statuses.
+    """
+    if kind not in ("invite", "reminder"):
+        raise ValueError("kind must be 'invite' or 'reminder'")
+
+    tracking_rows, learner_index, responded_emails, batch_rows = _load_live(intake, today)
+    plan = build_plan(
+        tracking_rows=tracking_rows, learner_index=learner_index,
+        responded_emails=responded_emails, batch_rows=batch_rows,
+        intake=intake, today=today,
+    )
+    invite = [p for p in plan if p.action == INVITE]
+    remind = [p for p in plan if p.action == REMIND]
+    targets = invite if kind == "invite" else remind
+
+    cap = DEFAULT_DAILY_CAP if daily_cap is None else daily_cap
+    already_today = 0
+    for r in tracking_rows:
+        if _parse_date(r.get("form_sent_date")) == today:
+            already_today += 1
+        if _parse_date(r.get("last_reminder_date")) == today:
+            already_today += 1
+    effective_cap = max(0, cap - already_today)
+
+    url = form_url or _get_form_url()
+    batches = get_batches_with_modules() if targets else []
+
+    def _sched(email: str) -> str:
+        learner = learner_index.get((email or "").strip().lower(), {})
+        return schedule_for_learner(
+            program=learner.get("program", ""), track=learner.get("track", ""),
+            batches=batches,
+        )
+
+    messages = []
+    if kind == "reminder":
+        for p in remind:
+            days_left = (WINDOW_DAYS - p.day_number) if isinstance(p.day_number, int) else None
+            messages.append(build_reminder_message(
+                p.email, form_url=url, days_left=days_left, schedule_text=_sched(p.email),
+            ))
+    else:
+        for p in invite:
+            messages.append(build_initial_message(
+                p.email, form_url=url, days_total=WINDOW_DAYS, schedule_text=_sched(p.email),
+            ))
+
+    report = Mailer(dry_run=False, daily_cap=effective_cap).send_batch(messages)
+    sent = {email for email, status in report.log if status == "SENT"}
+
+    from modules import form_tracking
+    enrolled = 0
+    if kind == "invite":
+        tracked_now = {str(r.get("email") or "").strip().lower() for r in tracking_rows}
+        newly = [p.email for p in invite
+                 if str(p.email or "").strip().lower() not in tracked_now]
+        if newly:
+            enrolled = form_tracking.add_learners(newly)
+
+    stamp = "form_sent_date" if kind == "invite" else "last_reminder_date"
+    updates: dict[str, dict[str, str]] = {}
+    for p in targets:
+        if p.email in sent:
+            updates.setdefault(p.email, {})[stamp] = today.isoformat()
+    if updates:
+        form_tracking.apply_updates(updates)
+
+    return {
+        "kind": kind,
+        "due": len(targets),
+        "sent": len(sent),
+        "cap_remaining_today": effective_cap,
+        "already_sent_today": already_today,
+        "enrolled": enrolled,
+    }
+
+
 if __name__ == "__main__":
+    import socket
     import sys
     from datetime import datetime
+
+    # Never let a network call hang forever — a stuck run would block all future
+    # scheduled runs (launchd won't overlap a still-"running" job).
+    socket.setdefaulttimeout(120)
 
     if len(sys.argv) < 3:
         print("usage: python3 -m modules.elective_runner <intake> <YYYY-MM-DD> [live] [cap]")
