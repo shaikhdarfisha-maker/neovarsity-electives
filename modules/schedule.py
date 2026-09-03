@@ -109,11 +109,16 @@ def schedule_for_learner(
     program: str,
     track: str,
     batches: Optional[list[dict]] = None,
+    flavor: Optional[str] = None,
 ) -> str:
     """Return a formatted schedule for one learner's program + persona.
 
     Shows switch-to buckets with modules/dates; a default bucket is noted
     without a schedule. Empty string if program/track can't be mapped.
+
+    `flavor` ('fullstack'/'backend'): for Academy Bucket A, which splits by
+    flavor, show ONLY the learner's flavor when it's known. When None
+    (ambiguous), both flavors are shown.
     """
     if batches is None:
         batches = get_batches_with_modules()
@@ -150,6 +155,12 @@ def schedule_for_learner(
             )
             continue
         matches = matching(bucket)
+        # For a flavour-split bucket, when we know the learner's flavour, show
+        # only that variant (both if flavour is unknown/ambiguous).
+        if flavor and any(b.get("flavor") for b in matches):
+            only = [b for b in matches if b.get("flavor") == flavor]
+            if only:
+                matches = only
         if not matches:
             lines.append(f"Bucket {bucket}: schedule to be announced.")
             continue
