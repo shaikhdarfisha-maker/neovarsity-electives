@@ -429,6 +429,7 @@ def run(
             program=learner.get("program", ""),
             track=learner.get("track", ""),
             batches=batches,
+            flavor=learner.get("academy_flavor"),
         )
 
     # Reminders first, THEN new invites — so the daily cap never starves
@@ -563,7 +564,7 @@ def send_now(
         learner = learner_index.get((email or "").strip().lower(), {})
         return schedule_for_learner(
             program=learner.get("program", ""), track=learner.get("track", ""),
-            batches=batches,
+            batches=batches, flavor=learner.get("academy_flavor"),
         )
 
     messages = []
