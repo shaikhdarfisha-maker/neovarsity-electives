@@ -328,6 +328,20 @@ def _get_form_url() -> str:
     return get_form(get_forms_service()).get("responderUri", "")
 
 
+def _reminder_fields(cur: dict, today: date) -> dict:
+    """Fields to write when a reminder is sent: bump the count, append the date,
+    and update last_reminder_date. `cur` is the learner's shaped tracking row."""
+    raw = str(cur.get("reminder_count") or "").strip()
+    count = (int(raw) if raw.isdigit() else 0) + 1
+    dates = str(cur.get("reminder_dates") or "").strip()
+    dates = f"{dates}, {today.isoformat()}" if dates else today.isoformat()
+    return {
+        "last_reminder_date": today.isoformat(),
+        "reminder_count": str(count),
+        "reminder_dates": dates,
+    }
+
+
 def _write_heartbeat(**info) -> None:
     """Record when the job last ran + what it sent, for the dashboard indicator.
     Best-effort: never let a heartbeat failure break a run."""
@@ -455,13 +469,15 @@ def run(
         print("ENROLLED:", f"{added} newly-eligible learner(s) added to Form Tracking")
 
     sent = {email for email, status in report.log if status == "SENT"}
+    track_by_email = {str(r.get("email") or "").strip().lower(): r for r in tracking_rows}
     updates: dict[str, dict[str, str]] = {}
     for p in invite:
         if p.email in sent:  # stamp day 0 only once the invite actually went out
             updates.setdefault(p.email, {})["form_sent_date"] = today.isoformat()
     for p in remind:
         if p.email in sent:
-            updates.setdefault(p.email, {})["last_reminder_date"] = today.isoformat()
+            cur = track_by_email.get(str(p.email or "").strip().lower(), {})
+            updates.setdefault(p.email, {}).update(_reminder_fields(cur, today))
     for p in shift_ready:
         updates.setdefault(p.email, {})["status"] = PENDING_SHIFT_STATUS
         if p.batch_name:
@@ -575,11 +591,16 @@ def send_now(
         if newly:
             enrolled = form_tracking.add_learners(newly)
 
-    stamp = "form_sent_date" if kind == "invite" else "last_reminder_date"
+    track_by_email = {str(r.get("email") or "").strip().lower(): r for r in tracking_rows}
     updates: dict[str, dict[str, str]] = {}
     for p in targets:
-        if p.email in sent:
-            updates.setdefault(p.email, {})[stamp] = today.isoformat()
+        if p.email not in sent:
+            continue
+        if kind == "invite":
+            updates.setdefault(p.email, {})["form_sent_date"] = today.isoformat()
+        else:
+            cur = track_by_email.get(str(p.email or "").strip().lower(), {})
+            updates.setdefault(p.email, {}).update(_reminder_fields(cur, today))
     if updates:
         form_tracking.apply_updates(updates)
 
