@@ -18,8 +18,8 @@ side effects (send email, do the V2 shift, update the Form Tracking tab).
 Rules (see project design):
   - A NON-RESPONDER is NEVER shifted. On day 15 we CLOSE and leave the default
     elective on the learner's dashboard untouched.
-  - Reminders go out on alternate days (first at day 2), self-healing across
-    missed job runs by enforcing a >= REMINDER_GAP_DAYS gap since the last one.
+  - Reminders go out ONLY on the milestone days in REMINDER_DAYS (day 7 and
+    day 14), self-healing across missed job runs.
   - A response is honoured whenever detected (any day), unless the row is
     already in a terminal state.
 """
@@ -31,8 +31,7 @@ from datetime import date, datetime
 from typing import Optional
 
 WINDOW_DAYS = 15          # day 15 onward with no response -> CLOSE
-FIRST_REMINDER_DAY = 2    # earliest day a reminder may go out
-REMINDER_GAP_DAYS = 2     # minimum days between reminders (alternate-day cadence)
+REMINDER_DAYS = (7, 14)   # reminders go out ONLY on these day-numbers
 
 # Statuses that mean the learner is finished — no further action.
 # 'no_change' = responded but chose their default bucket (already on it).
@@ -83,8 +82,7 @@ def decide(
     last_reminder_date: object,
     today: date,
     window_days: int = WINDOW_DAYS,
-    first_reminder_day: int = FIRST_REMINDER_DAY,
-    reminder_gap_days: int = REMINDER_GAP_DAYS,
+    reminder_days: tuple = REMINDER_DAYS,
 ) -> Decision:
     """Decide today's single action for one learner. Pure function."""
 
@@ -129,30 +127,36 @@ def decide(
             day_number,
         )
 
-    # Non-responder inside the window: is a reminder due today?
-    if day_number >= first_reminder_day:
-        last = _parse_date(last_reminder_date)
-        if last is None:
-            return Decision(
-                REMIND,
-                f"Day {day_number}, no reminder sent yet — first reminder due.",
-                day_number,
-            )
-        days_since_last = (today - last).days
-        if days_since_last >= reminder_gap_days:
-            return Decision(
-                REMIND,
-                f"Day {day_number}, {days_since_last} days since last reminder "
-                f"(>= {reminder_gap_days}) — reminder due.",
-                day_number,
-            )
+    # Non-responder inside the window: reminders go out ONLY on the milestone
+    # days (day 7 and day 14). Self-healing across missed runs: infer how many
+    # milestones already got a reminder from the last reminder's day-offset, and
+    # send if a newer milestone has since passed. Multiple runs on the same day
+    # never double-send (once sent, already == passed).
+    milestones = tuple(sorted(reminder_days))
+    passed = sum(1 for d in milestones if day_number >= d)
+    if passed == 0:
         return Decision(
             WAIT,
-            f"Day {day_number}, only {days_since_last} day(s) since last reminder.",
+            f"Day {day_number} — before the first reminder day (day {milestones[0]}).",
             day_number,
         )
-
-    return Decision(WAIT, f"Day {day_number} — before first reminder day.", day_number)
+    last = _parse_date(last_reminder_date)
+    already = 0
+    if last is not None:
+        last_offset = (last - sent).days
+        already = sum(1 for d in milestones if last_offset >= d)
+    if passed > already:
+        return Decision(
+            REMIND,
+            f"Day {day_number} — reminder {already + 1} of {len(milestones)} due "
+            f"(reminder days {milestones}).",
+            day_number,
+        )
+    return Decision(
+        WAIT,
+        f"Day {day_number} — reminders up to date ({already}/{len(milestones)} sent).",
+        day_number,
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -201,8 +205,7 @@ def plan_actions(
     responded_emails: set[str],
     today: date,
     window_days: int = WINDOW_DAYS,
-    first_reminder_day: int = FIRST_REMINDER_DAY,
-    reminder_gap_days: int = REMINDER_GAP_DAYS,
+    reminder_days: tuple = REMINDER_DAYS,
 ) -> list[tuple[str, Decision]]:
     """Decide today's action for every tracking row.
 
@@ -223,8 +226,7 @@ def plan_actions(
             last_reminder_date=row.get("last_reminder_date"),
             today=today,
             window_days=window_days,
-            first_reminder_day=first_reminder_day,
-            reminder_gap_days=reminder_gap_days,
+            reminder_days=reminder_days,
         )
         out.append((row.get("email"), decision))
     return out
