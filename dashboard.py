@@ -76,6 +76,22 @@ def _require_password() -> None:
     st.stop()
 
 
+def _last_run_note():
+    """(heartbeat_dict, human 'when') from logs/last_run.txt, or None."""
+    import json
+    from datetime import datetime
+    try:
+        with open(os.path.join("logs", "last_run.txt")) as fh:
+            hb = json.load(fh)
+        ran = datetime.fromisoformat(hb["at"])
+        mins = int((datetime.now() - ran).total_seconds() // 60)
+        when = ("just now" if mins < 1 else f"{mins} min ago" if mins < 60
+                else f"{mins // 60}h ago" if mins < 1440 else f"{mins // 1440}d ago")
+        return hb, f"{when} ({ran.strftime('%b %d, %H:%M')})"
+    except Exception:  # noqa: BLE001
+        return None
+
+
 st.set_page_config(
     page_title="Neovarsity Electives",
     page_icon="https://www.scaler.com/favicon.ico",
@@ -257,6 +273,21 @@ except Exception as exc:  # noqa: BLE001
     else:
         st.error(f"Could not load data: {exc}")
     st.stop()
+
+# Activity indicator — when the automation last ran + what's gone out today.
+_today_iso = date.today().isoformat()
+_inv_today = int((df["invited_date"] == _today_iso).sum())
+_rem_today = int((df["last_reminder_date"] == _today_iso).sum())
+_hb = _last_run_note()
+if _hb:
+    hb, when = _hb
+    st.caption(
+        f"🕒 Automation last ran **{when}** · {hb.get('mode', '?')} — "
+        f"that run sent {hb.get('invites', 0)} invites, {hb.get('reminders', 0)} reminders."
+        f"  ·  **Today so far:** {_inv_today} invites, {_rem_today} reminders sent."
+    )
+else:
+    st.caption(f"🕒 **Today so far:** {_inv_today} invites, {_rem_today} reminders sent.")
 
 # Filters — inline at the top so they're always visible (no sidebar needed).
 progs = sorted(df["program"].dropna().unique())
