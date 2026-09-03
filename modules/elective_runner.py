@@ -328,6 +328,20 @@ def _get_form_url() -> str:
     return get_form(get_forms_service()).get("responderUri", "")
 
 
+def _write_heartbeat(**info) -> None:
+    """Record when the job last ran + what it sent, for the dashboard indicator.
+    Best-effort: never let a heartbeat failure break a run."""
+    try:
+        import json
+        from datetime import datetime
+        os.makedirs("logs", exist_ok=True)
+        info["at"] = datetime.now().isoformat(timespec="seconds")
+        with open(os.path.join("logs", "last_run.txt"), "w") as fh:
+            json.dump(info, fh)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def run(
     intake: str,
     *,
@@ -427,6 +441,8 @@ def run(
             f"mark {len(shift_ready)} pending_shift, {len(on_default)} no_change, "
             f"{len(close)} closed."
         )
+        _write_heartbeat(mode="dry-run", invites=0, reminders=0,
+                         invites_due=len(invite), reminders_due=len(remind))
         return plan
 
     # LIVE: write back only what actually happened.
@@ -479,6 +495,11 @@ def run(
     if res.get("missing"):
         note += f", {len(res['missing'])} email(s) not found in Form Tracking"
     print("FORM TRACKING:", note)
+    _write_heartbeat(
+        mode="live",
+        invites=len([p for p in invite if p.email in sent]),
+        reminders=len([p for p in remind if p.email in sent]),
+    )
     return plan
 
 
@@ -562,6 +583,11 @@ def send_now(
     if updates:
         form_tracking.apply_updates(updates)
 
+    _write_heartbeat(
+        mode="manual",
+        invites=len(sent) if kind == "invite" else 0,
+        reminders=len(sent) if kind == "reminder" else 0,
+    )
     return {
         "kind": kind,
         "due": len(targets),
