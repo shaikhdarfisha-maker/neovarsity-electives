@@ -538,6 +538,11 @@ def send_now(
     if kind not in ("invite", "reminder"):
         raise ValueError("kind must be 'invite' or 'reminder'")
 
+    from modules.elective_mailer import comms_held
+    if comms_held():
+        return {"kind": kind, "due": 0, "sent": 0, "held": True,
+                "cap_remaining_today": 0, "already_sent_today": 0, "enrolled": 0}
+
     tracking_rows, learner_index, responded_emails, batch_rows = _load_live(intake, today)
     plan = build_plan(
         tracking_rows=tracking_rows, learner_index=learner_index,

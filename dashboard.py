@@ -42,6 +42,7 @@ from modules.elective_runner import (
     send_now,
 )
 from modules.elective_schedule import CLOSE, REMIND, SKIP, WAIT
+from modules.elective_mailer import comms_held
 
 INTAKE = os.getenv("ELECTIVE_INTAKE", "Sep26")
 DAILY_CAP = int(os.getenv("GMAIL_DAILY_CAP", "1500"))
@@ -278,6 +279,10 @@ except Exception as exc:  # noqa: BLE001
 _today_iso = date.today().isoformat()
 _inv_today = int((df["invited_date"] == _today_iso).sum())
 _rem_today = int((df["last_reminder_date"] == _today_iso).sum())
+if comms_held():
+    st.error("⛔ **Comms are ON HOLD** — no invites or reminders will be sent "
+             "(scheduled job, manual runs, and the buttons below are all paused). "
+             "Ask Claude to *resume comms* when you're ready.")
 _hb = _last_run_note()
 if _hb:
     hb, when = _hb
@@ -396,39 +401,43 @@ with operations:
 
     # ----- Manual send controls -----------------------------------------
     st.subheader("Send emails now")
-    n_invite = int((df["action"] == INVITE).sum())
-    n_remind = int((df["action"] == REMIND).sum())
-    st.caption(
-        "Trigger a live send now (this also runs automatically every 3 hours). "
-        "Respects the 200/day cap — sending a large batch can take a few minutes."
-    )
-    b1, b2 = st.columns(2)
-    if b1.button(f"📧 Send initial invites  ·  {n_invite:,} due", width="stretch"):
-        st.session_state["confirm_send"] = "invite"
-    if b2.button(f"🔔 Send reminders  ·  {n_remind:,} due", width="stretch"):
-        st.session_state["confirm_send"] = "reminder"
+    if comms_held():
+        st.warning("⛔ Comms are on hold — sending is disabled. Ask Claude to "
+                   "*resume comms* to re-enable.")
+    else:
+        n_invite = int((df["action"] == INVITE).sum())
+        n_remind = int((df["action"] == REMIND).sum())
+        st.caption(
+            "Trigger a live send now (this also runs automatically every 3 hours). "
+            "Respects the 200/day cap — sending a large batch can take a few minutes."
+        )
+        b1, b2 = st.columns(2)
+        if b1.button(f"📧 Send initial invites  ·  {n_invite:,} due", width="stretch"):
+            st.session_state["confirm_send"] = "invite"
+        if b2.button(f"🔔 Send reminders  ·  {n_remind:,} due", width="stretch"):
+            st.session_state["confirm_send"] = "reminder"
 
-    _pending = st.session_state.get("confirm_send")
-    if _pending:
-        _label = "initial invites" if _pending == "invite" else "reminders"
-        st.warning(f"Send **{_label}** now? This emails learners live, up to the "
-                   "200/day cap. It can't be undone.")
-        cc1, cc2 = st.columns(2)
-        if cc1.button("✅ Yes, send now", width="stretch"):
-            with st.spinner(f"Sending {_label}… (this can take a few minutes)"):
-                try:
-                    res = send_now(INTAKE, _pending, today=date.today())
-                    st.success(
-                        f"Sent **{res['sent']:,}** {_label} (of {res['due']:,} due). "
-                        f"Today's remaining allowance beforehand was {res['cap_remaining_today']:,}."
-                    )
-                except Exception as exc:  # noqa: BLE001
-                    st.error(f"Send failed: {exc}")
-            st.session_state["confirm_send"] = None
-            load.clear()
-        if cc2.button("Cancel", width="stretch"):
-            st.session_state["confirm_send"] = None
-            st.rerun()
+        _pending = st.session_state.get("confirm_send")
+        if _pending:
+            _label = "initial invites" if _pending == "invite" else "reminders"
+            st.warning(f"Send **{_label}** now? This emails learners live, up to the "
+                       "200/day cap. It can't be undone.")
+            cc1, cc2 = st.columns(2)
+            if cc1.button("✅ Yes, send now", width="stretch"):
+                with st.spinner(f"Sending {_label}… (this can take a few minutes)"):
+                    try:
+                        res = send_now(INTAKE, _pending, today=date.today())
+                        st.success(
+                            f"Sent **{res['sent']:,}** {_label} (of {res['due']:,} due). "
+                            f"Today's remaining allowance beforehand was {res['cap_remaining_today']:,}."
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        st.error(f"Send failed: {exc}")
+                st.session_state["confirm_send"] = None
+                load.clear()
+            if cc2.button("Cancel", width="stretch"):
+                st.session_state["confirm_send"] = None
+                st.rerun()
 
     st.subheader("Responders to move — who → which batch → by when")
     st.caption("Each learner responded; move them to the batch shown, before the 'Move before' date (that batch's first class).")

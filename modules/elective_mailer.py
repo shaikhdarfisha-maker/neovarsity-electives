@@ -31,6 +31,22 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# Global HOLD switch: when active, NO comms go out on any path (scheduled job,
+# manual CLI run, or dashboard "Send" buttons). Toggle via the sentinel file
+# data/HOLD_COMMS (create = hold, delete = resume) or ELECTIVE_SEND_PAUSED=1.
+HOLD_FILE = Path(os.getenv("COMMS_HOLD_FILE", "data/HOLD_COMMS"))
+
+
+def comms_held() -> bool:
+    """True if all outbound comms are on hold."""
+    if str(os.getenv("ELECTIVE_SEND_PAUSED", "")).strip().lower() in {"1", "true", "yes", "on"}:
+        return True
+    try:
+        return HOLD_FILE.exists()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
 # Separate token for the sending identity (independent of the Forms token).
 OAUTH_TOKEN = os.getenv("GMAIL_OAUTH_TOKEN", "data/gmail_token.json")
@@ -171,7 +187,9 @@ class Mailer:
         throttle_seconds: float = DEFAULT_THROTTLE_SECONDS,
         sender: Optional[str] = None,
     ) -> None:
-        self.dry_run = dry_run
+        # A hold forces no-send on every path, regardless of dry_run.
+        self.held = comms_held()
+        self.dry_run = dry_run or self.held
         self.daily_cap = daily_cap
         self.throttle_seconds = throttle_seconds
         # Explicit From; falls back to GMAIL_SENDER, else the authenticated account.
@@ -216,6 +234,9 @@ class Mailer:
     # -- batch ----------------------------------------------------------- #
     def send_batch(self, messages: list[Message]) -> SendReport:
         """Attempt to send each message, applying dedup + daily cap (+ throttle live)."""
+        if self.held:
+            print("⛔ COMMS ON HOLD — nothing sent. "
+                  f"(remove {HOLD_FILE} or unset ELECTIVE_SEND_PAUSED to resume)")
         report = SendReport(dry_run=self.dry_run)
         seen: set[str] = set()
 
