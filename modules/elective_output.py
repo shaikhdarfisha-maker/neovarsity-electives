@@ -41,6 +41,47 @@ from modules.exclusions import get_excluded_emails
 from modules.elective_bucket import get_bucket_options
 
 
+def get_shifted_emails() -> set[str]:
+    """Emails the operator marked shifted in the Form Responses sheet.
+
+    Source of truth for 'has this learner been shifted' — read from the
+    'Shifted or not?' column the operator maintains on the Form Responses tab
+    (matched against both the verified and typed email columns). Returns a set
+    of lower-cased emails. Best-effort: empty set on any read problem.
+    """
+    try:
+        import os as _os
+        from modules.batch_master import _get_client, SHEET_ID
+        tab = _os.getenv("FORM_RESPONSES_TAB", "Form Responses 1")
+        ws = _get_client().open_by_key(SHEET_ID).worksheet(tab)
+        vals = ws.get_all_values()
+    except Exception:  # noqa: BLE001
+        return set()
+    if not vals:
+        return set()
+    header = [h.strip().lower() for h in vals[0]]
+    shifted_i = next((i for i, h in enumerate(header)
+                      if h in {"shifted or not?", "shifted or not", "shifted"}), None)
+    email_cols = [i for i, h in enumerate(header)
+                  if h in {"email address", "your registered email id", "email",
+                           "registered email", "learner email"}]
+    if shifted_i is None or not email_cols:
+        return set()
+    out: set[str] = set()
+    for row in vals[1:]:
+        v = row[shifted_i].strip().lower() if shifted_i < len(row) else ""
+        is_shifted = v in {"shifted", "yes", "y", "done", "true", "1"} or (
+            "shift" in v and "not" not in v and "pending" not in v)
+        if not is_shifted:
+            continue
+        for ci in email_cols:
+            if ci < len(row):
+                e = row[ci].strip().lower()
+                if e:
+                    out.add(e)
+    return out
+
+
 def _fetch_all_responses() -> list[dict[str, Any]]:
     """Fetch ALL Google Form responses, following pagination.
 

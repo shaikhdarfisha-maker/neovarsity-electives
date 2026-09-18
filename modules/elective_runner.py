@@ -148,6 +148,7 @@ def build_plan(
     batch_rows: list[dict],
     intake: str,
     today: date,
+    shifted_emails: Optional[set[str]] = None,
 ) -> list[PlanItem]:
     """Pure planning: join tracking + responders + Batch Master into PlanItems.
 
@@ -155,6 +156,7 @@ def build_plan(
     available_buckets}. Pure — no network, so it is unit-testable offline.
     """
     responded_norm = {e.strip().lower() for e in responded_emails}
+    shifted_norm = {e.strip().lower() for e in (shifted_emails or set())}
     # email -> the batch name we recorded when the learner was handed off.
     handed_off_batch = {
         str(r.get("email") or "").strip().lower(): r.get("resolved_batch")
@@ -190,11 +192,14 @@ def build_plan(
         # A response is honoured even if it arrived before a formal invite:
         # use today as a day-0 stand-in so it isn't skipped for a blank date.
         eff_sent = today.isoformat() if sent_blank else row.get("form_sent_date")
+        # "Shifted or not?" in Form Responses is the source of truth for shifts:
+        # mark those learners shifted (terminal) regardless of the stored status.
+        eff_status = "shifted" if key in shifted_norm else row.get("status")
         decision = decide(
             form_sent_date=eff_sent,
             responded=responded,
             shifted=_truthy(row.get("shifted")),
-            status=row.get("status"),
+            status=eff_status,
             last_reminder_date=row.get("last_reminder_date"),
             today=today,
         )
@@ -309,6 +314,9 @@ def _load_live(intake: str, today: date):
 
     responded_emails = set(_get_form_responses().keys())
 
+    from modules.elective_output import get_shifted_emails
+    shifted_emails = get_shifted_emails()
+
     learner_index: dict[str, dict] = {}
     for row in build_output():
         email = str(row.get("email") or "").strip().lower()
@@ -316,7 +324,7 @@ def _load_live(intake: str, today: date):
             learner_index[email] = row
 
     batch_rows = get_batch_master_rows()
-    return tracking_rows, learner_index, responded_emails, batch_rows
+    return tracking_rows, learner_index, responded_emails, batch_rows, shifted_emails
 
 
 def _get_form_url() -> str:
@@ -377,7 +385,7 @@ def run(
     if today is None:
         raise ValueError("Pass today=date(...) explicitly.")
 
-    tracking_rows, learner_index, responded_emails, batch_rows = _load_live(intake, today)
+    tracking_rows, learner_index, responded_emails, batch_rows, shifted_emails = _load_live(intake, today)
     plan = build_plan(
         tracking_rows=tracking_rows,
         learner_index=learner_index,
@@ -385,6 +393,7 @@ def run(
         batch_rows=batch_rows,
         intake=intake,
         today=today,
+        shifted_emails=shifted_emails,
     )
     print(format_plan(plan, intake=intake, today=today, dry_run=dry_run))
 

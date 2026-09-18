@@ -186,12 +186,14 @@ st.html("""
 @st.cache_data(ttl=600, show_spinner="Loading live data from the sheet…")
 def load(intake: str, today_iso: str) -> pd.DataFrame:
     today = date.fromisoformat(today_iso)
-    tracking, learner_index, responded, batch_rows = _load_live(intake, today)
+    tracking, learner_index, responded, batch_rows, shifted = _load_live(intake, today)
     plan = build_plan(
         tracking_rows=tracking, learner_index=learner_index,
         responded_emails=responded, batch_rows=batch_rows, intake=intake, today=today,
+        shifted_emails=shifted,
     )
     responded_norm = {e.strip().lower() for e in responded}
+    shifted_norm = {e.strip().lower() for e in shifted}
     track_by_email = {str(r.get("email") or "").strip().lower(): r for r in tracking}
     action_by_email = {str(p.email or "").strip().lower(): p for p in plan}
     resp_date = dict(get_response_email_dates())
@@ -227,7 +229,8 @@ def load(intake: str, today_iso: str) -> pd.DataFrame:
             "status": (str(t.get("status") or "").strip().lower() or None),
             "last_reminder_date": (str(t.get("last_reminder_date") or "").strip() or None),
             "shifted_done": (
-                str(t.get("status") or "").strip().lower()
+                email_l in shifted_norm
+                or str(t.get("status") or "").strip().lower()
                 in ("shifted", "done", "complete", "completed")
             ),
             "responded": email_l in responded_norm,
