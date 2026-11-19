@@ -43,6 +43,17 @@ from modules.elective_runner import (
 )
 from modules.elective_schedule import CLOSE, REMIND, SKIP, WAIT
 from modules.elective_mailer import comms_held
+from modules.form_tracking import apply_updates
+from modules.batch_master import (
+    BATCH_MASTER_TABS,
+    get_batch_master_rows,
+    get_batch_modules,
+    insert_batch,
+    replace_batch_modules,
+    update_batch,
+)
+from modules.batch_master_validate import validate_rows
+from modules.supabase_client import is_configured as supabase_configured
 
 INTAKE = os.getenv("ELECTIVE_INTAKE", "Sep26")
 DAILY_CAP = int(os.getenv("GMAIL_DAILY_CAP", "1500"))
@@ -247,6 +258,31 @@ def load(intake: str, today_iso: str) -> pd.DataFrame:
             ),
             "action": p.action if p else None,
             "reason": getattr(p, "reason", None) if p else None,
+            "shift_not_done_reason": (str(t.get("shift_not_done_reason") or "").strip() or None),
+            # Raw "eligible" (academic data alone) can overstate who actually
+            # gets invited — e.g. a learner who's eligible by the numbers but
+            # already completed their default electives some other way (a
+            # manual correction written as a terminal Form Tracking status)
+            # is correctly excluded from build_plan()'s INVITE decision, but
+            # still shows eligible==True here. needs_invite is the corrected,
+            # "will this person actually be invited" signal: eligible, not
+            # yet invited, and not excluded by a stored terminal status for
+            # anyone already tracked. Untracked eligible learners still count
+            # (they'll be auto-enrolled and invited on the next run).
+            "needs_invite": (needs_invite := (
+                lr.get("form_status") == "FORM_REQUIRED"
+                and not bool(sent)
+                and (not bool(t) or (p is not None and p.action == INVITE))
+            )),
+            # The corrected total pool for all "X of Y eligible" style stats
+            # (Coverage %, Invitation rollout, By program & persona table):
+            # anyone already invited (they count regardless of what
+            # eligibility looks like now — we never retroactively exclude
+            # someone already sent the form) OR anyone who still genuinely
+            # needs to be. Excludes the raw-eligible-but-will-never-actually-
+            # be-invited group (Bucket-A-done, no-roster-record, etc.) so
+            # coverage % isn't permanently capped below 100%.
+            "corrected_eligible": bool(sent) or needs_invite,
         })
     return pd.DataFrame(records)
 
@@ -307,7 +343,7 @@ sel_persona = fc[1].multiselect("Filter by Persona", personas, default=personas)
 f = df[df["program"].isin(sel_prog) & df["persona"].isin(sel_persona)].copy()
 
 # Shared figures
-elig_n = int(f["eligible"].sum())
+elig_n = int(f["corrected_eligible"].sum())
 inv_n = int(f["invited"].sum())
 # Responder funnel — every responder lands in exactly one bucket so the tiles
 # reconcile: Responded = Pending to shift + Shifted (done) + No move needed.
@@ -321,7 +357,9 @@ review_n = int((resp_pop["action"] == SHIFT_BLOCKED).sum())
 nomove_n = max(0, resp_n - shifted_n - ready_n)
 remaining_invite = max(0, elig_n - inv_n)
 
-overview, operations = st.tabs(["📊 Overview", "🛠 Operations"])
+overview, operations, batch_master_tab = st.tabs(
+    ["📊 Overview", "🛠 Operations", "📦 Batch Master"]
+)
 
 # --------------------------------------------------------------------------- #
 # OVERVIEW (stakeholders)
@@ -383,12 +421,43 @@ with overview:
 
     st.subheader("By program & persona")
     grp = f.groupby(["program", "persona"]).agg(
-        Eligible=("eligible", "sum"), Invited=("invited", "sum"), Responded=("responded", "sum"),
+        Eligible=("corrected_eligible", "sum"), Invited=("invited", "sum"), Responded=("responded", "sum"),
     ).reset_index()
     grp["Response %"] = (100 * grp["Responded"] / grp["Invited"].where(grp["Invited"] > 0)).round().fillna(0).astype(int)
     grp = grp[grp["Eligible"] > 0].rename(columns={"program": "Program", "persona": "Persona"})
     if not grp.empty:
         st.dataframe(grp, width="stretch", hide_index=True)
+
+    st.subheader("Learners who need to be invited")
+    st.caption(
+        "Not just 'eligible by the numbers' — this already excludes anyone "
+        "who's eligible but was manually marked as already settled (e.g. "
+        "completed their default electives some other way) or who can't be "
+        "verified against the current roster. Respects the Program/Persona "
+        "filters above."
+    )
+    needs_rows = f[f["needs_invite"]].copy()
+    search = st.text_input("Search by email", key="elig_search", placeholder="type to filter…")
+    if search:
+        needs_rows = needs_rows[needs_rows["email"].str.contains(search, case=False, na=False)]
+    show_elig = needs_rows[
+        ["email", "program", "persona", "form_persona", "enrolled_date"]
+    ].rename(columns={
+        "email": "Email", "program": "Program", "persona": "Persona (record)",
+        "form_persona": "Persona (form)",
+        # NOT their program join date — this is the day the daily job first
+        # added them to Form Tracking (i.e. first detected as eligible).
+        # Blank means not yet tracked at all (will be on the next run).
+        "enrolled_date": "First tracked",
+    })
+    st.caption(f"{len(show_elig):,} learner(s)")
+    st.dataframe(show_elig, width="stretch", hide_index=True, height=350)
+    st.download_button(
+        "⬇️ Download this list as CSV",
+        show_elig.to_csv(index=False),
+        file_name="eligible_learners.csv",
+        mime="text/csv",
+    )
 
 # --------------------------------------------------------------------------- #
 # OPERATIONS (operator)
@@ -443,41 +512,75 @@ with operations:
                 st.rerun()
 
     st.subheader("Responders to move — who → which batch → by when")
-    st.caption("Each learner responded; move them to the batch shown, before the 'Move before' date (that batch's first class).")
-    st.info(
-        "✅ **Done a shift?** In the **Form Tracking** tab, set that learner's "
-        "**status** column to **shifted**. They'll drop off this list on the next "
-        "refresh, and the system will never re-email or re-shift them. Leave a row "
-        "unmarked and it stays here as a to-do."
+    st.caption(
+        "Each learner responded; move them to the batch shown, before the "
+        "'Move before' date (that batch's first class). Mark it done below — "
+        "no need to open the Sheet by hand."
     )
-    ready = f[f["action"].isin([SHIFT_READY, HANDED_OFF])][
-        ["email", "program", "persona", "form_persona", "selected_bucket", "resolved_batch", "move_before"]
-    ].copy()
-    ready["move_before"] = ready["move_before"].fillna("date TBA")
-    ready["form_persona"] = ready["form_persona"].fillna("—")
-    ready = ready.rename(columns={
-        "email": "Learner email", "program": "Program",
-        "persona": "Persona (record)", "form_persona": "Persona (form)",
-        "selected_bucket": "Chose bucket", "resolved_batch": "Move to batch",
-        "move_before": "Move before",
-    })
     st.caption("Move-before urgency:  🔴 due ≤7 days   🟠 ≤14 days   🟢 later   ⚪ to be announced")
 
-    def _move_color(v):
-        if not isinstance(v, str) or v == "date TBA":
-            return "background-color:#F1F5F9;color:#64748B"
+    def _move_urgency(v):
+        if not v:
+            return "⚪ date TBA"
         try:
             days = (pd.to_datetime(v).date() - date.today()).days
         except Exception:
-            return ""
+            return str(v)
         if days <= 7:
-            return "background-color:#FEE2E2;color:#991B1B;font-weight:600"   # red
+            return f"🔴 {v}"
         if days <= 14:
-            return "background-color:#FEF3C7;color:#92400E"                   # amber
-        return "background-color:#DCFCE7;color:#166534"                       # green
+            return f"🟠 {v}"
+        return f"🟢 {v}"
 
-    st.dataframe(ready.style.map(_move_color, subset=["Move before"]),
-                 width="stretch", hide_index=True)
+    ready = f[f["action"].isin([SHIFT_READY, HANDED_OFF])][
+        ["email", "program", "persona", "form_persona", "selected_bucket",
+         "resolved_batch", "move_before", "shift_not_done_reason"]
+    ].copy()
+
+    if ready.empty:
+        st.caption("Nothing to move right now. 🎉")
+    else:
+        hc = st.columns([2.2, 1.2, 1.2, 1.8, 1.4, 1.1, 1.1])
+        for col, label in zip(
+            hc, ["Learner email", "Chose bucket", "Form persona", "Move to batch",
+                 "Move before", "", ""]
+        ):
+            col.markdown(f"**{label}**")
+
+        for _, row in ready.iterrows():
+            email = row["email"]
+            rc = st.columns([2.2, 1.2, 1.2, 1.8, 1.4, 1.1, 1.1])
+            rc[0].write(email)
+            rc[1].write(row["selected_bucket"] or "—")
+            rc[2].write(row["form_persona"] or "—")
+            rc[3].write(row["resolved_batch"] or "—")
+            rc[4].write(_move_urgency(row["move_before"]))
+            if rc[5].button("✅ Shifted", key=f"shift_{email}", width="stretch"):
+                try:
+                    apply_updates({email: {"status": "shifted"}})
+                    st.toast(f"Marked {email} as shifted.")
+                    load.clear()
+                    st.rerun()
+                except Exception as exc:  # noqa: BLE001
+                    st.error(f"Could not write to Form Tracking: {exc}")
+            with rc[6].popover("⚠️ Not shifted"):
+                st.caption(f"Record why {email} hasn't been shifted yet. "
+                           "They'll stay on this list — this is just a note.")
+                reason = st.text_area(
+                    "Reason", value=row["shift_not_done_reason"] or "",
+                    key=f"reason_input_{email}", label_visibility="collapsed",
+                )
+                if st.button("Save reason", key=f"save_reason_{email}"):
+                    try:
+                        apply_updates({email: {"shift_not_done_reason": reason}})
+                        st.toast(f"Saved reason for {email}.")
+                        load.clear()
+                        st.rerun()
+                    except Exception as exc:  # noqa: BLE001
+                        st.error(f"Could not write to Form Tracking: {exc}")
+            if row["shift_not_done_reason"]:
+                rc[0].caption(f"⚠️ {row['shift_not_done_reason']}")
+
     if SHEET_URL:
         st.link_button("📄 View the data in Google Sheet", SHEET_URL)
 
@@ -504,3 +607,185 @@ with operations:
             width="stretch", hide_index=True,
             column_config={"Why it needs attention": st.column_config.TextColumn(width="large")},
         )
+
+
+# --------------------------------------------------------------------------- #
+# BATCH MASTER (operator) — add/edit batches without opening the Sheet.
+#
+# Reads via get_batch_master_rows()/get_batches_with_modules(), which already
+# auto-switch to Supabase once SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY are set
+# (see modules/batch_master.py, modules/schedule.py) — so the list view works
+# either way. Writing (add/edit) only makes sense against Supabase: Batch
+# Master was never written to Google Sheets by this app (by design), and
+# hand-automating the Sheet's grouped header+continuation-row layout would be
+# fragile — so the write controls below are gated on Supabase being set up.
+# --------------------------------------------------------------------------- #
+def _parse_module_lines(text: str) -> list[dict]:
+    """Parse one module per line: 'Module Name | Start Date | End Date'.
+    Start/End are optional free text (matches today's Sheets format, e.g.
+    '23 Sep 2026, Wed, 9:00 pm') — pipes after the name may be omitted.
+    """
+    out = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        parts = [p.strip() for p in line.split("|")]
+        out.append({
+            "module_name": parts[0],
+            "start_date": parts[1] if len(parts) > 1 else "",
+            "end_date": parts[2] if len(parts) > 2 else "",
+        })
+    return out
+
+
+def _modules_to_lines(modules: list[dict]) -> str:
+    return "\n".join(
+        " | ".join([m.get("module_name", ""), m.get("start_date", ""), m.get("end_date", "")])
+        for m in modules
+    )
+
+
+with batch_master_tab:
+    st.subheader("Batch Master")
+    st.caption(
+        "Add or edit a batch (including future/upcoming intakes) here instead "
+        "of typing into the Sheet. Every save is checked against the same "
+        "validator used by the daily job, so a typo or an accidental "
+        "duplicate is caught before it affects real learners."
+    )
+
+    if not supabase_configured():
+        st.warning(
+            "⚙️ **Adding/editing batches needs Supabase set up first** — this "
+            "list is read-only (from Google Sheets) until then. See "
+            "`supabase/schema.sql` for the one-time setup steps. The list "
+            "below will automatically switch to Supabase and become "
+            "editable the moment it's configured — nothing else changes."
+        )
+
+    try:
+        bm_rows = get_batch_master_rows()
+        bm_batches = get_batches_with_modules()
+    except Exception as exc:  # noqa: BLE001
+        st.error(f"Could not load Batch Master: {exc}")
+        bm_rows, bm_batches = [], []
+
+    bm_modules_by_key = {
+        (b.get("program", ""), b.get("track", ""), b.get("intake", ""),
+         b.get("bucket", ""), b.get("batch_name", "")): b.get("modules", [])
+        for b in bm_batches
+    }
+
+    bm_progs = sorted({r.get("program", "").strip() for r in bm_rows if r.get("program", "").strip()})
+    bm_sel_prog = st.multiselect("Filter by Program", bm_progs, default=bm_progs, key="bm_filter_prog")
+    bm_filtered = [r for r in bm_rows if r.get("program", "").strip() in bm_sel_prog]
+
+    st.markdown(f"**{len(bm_filtered)} batch(es)**")
+    for r in bm_filtered:
+        key = (r.get("program", ""), r.get("track", ""), r.get("intake", ""),
+               r.get("bucket", ""), r.get("batch_name", ""))
+        modules = bm_modules_by_key.get(key, [])
+        status = (r.get("status") or "active").strip() or "active"
+        with st.expander(
+            f"{r.get('batch_name')}  —  {r.get('program')} / {r.get('track')} / "
+            f"{r.get('intake')} / bucket {r.get('bucket')}  ·  {status}"
+        ):
+            st.caption(f"Notes: {r.get('notes') or '—'}")
+            if modules:
+                # modules here is [(module_name, when_str), ...] — the
+                # display shape get_batches_with_modules() always returns
+                # (both from Sheets and from Supabase), not a dict.
+                st.table([
+                    {"Module": name, "When": when} for name, when in modules
+                ])
+            else:
+                st.caption("No modules recorded.")
+
+            if supabase_configured() and "_raw" in r and r["_raw"].get("id"):
+                batch_id = r["_raw"]["id"]
+                # Fetch the REAL, separate start_date/end_date fields for
+                # editing — `modules` above is the display-collapsed
+                # (name, "start to end") shape, not editable field-by-field.
+                raw_modules = get_batch_modules(batch_id)
+                with st.form(f"bm_edit_{batch_id}"):
+                    e_status = st.selectbox(
+                        "Status", ["active", "inactive"],
+                        index=0 if status not in ("inactive",) else 1,
+                        key=f"bm_edit_status_{batch_id}",
+                    )
+                    e_notes = st.text_area("Notes", value=r.get("notes") or "", key=f"bm_edit_notes_{batch_id}")
+                    e_modules_text = st.text_area(
+                        "Modules (one per line: Module Name | Start Date | End Date)",
+                        value=_modules_to_lines(raw_modules), height=100,
+                        key=f"bm_edit_modules_{batch_id}",
+                    )
+                    if st.form_submit_button("Save changes"):
+                        proposed = {**{k: r.get(k) for k in
+                                       ("program", "track", "intake", "bucket", "batch_name")},
+                                    "status": e_status, "notes": e_notes}
+                        others = [x for x in bm_rows if x.get("_raw", {}).get("id") != batch_id]
+                        issues_before = validate_rows(others)
+                        issues_after = validate_rows(others + [proposed])
+                        new_issues = [i for i in issues_after if i not in issues_before]
+                        errors = [i for i in new_issues if i.severity == "ERROR"]
+                        warnings = [i for i in new_issues if i.severity == "WARNING"]
+                        if errors:
+                            for i in errors:
+                                st.error(i.message)
+                        else:
+                            for i in warnings:
+                                st.warning(i.message)
+                            update_batch(batch_id, status=e_status, notes=e_notes)
+                            replace_batch_modules(batch_id, _parse_module_lines(e_modules_text))
+                            st.success("Saved.")
+                            st.rerun()
+
+    if supabase_configured():
+        st.subheader("Add a new batch")
+        with st.form("bm_add_batch", clear_on_submit=False):
+            ac1, ac2, ac3, ac4 = st.columns(4)
+            a_program = ac1.selectbox("Program", ["academy", "dsml"], key="bm_add_program")
+            a_track = ac2.text_input("Track", placeholder="e.g. Advanced - Backend", key="bm_add_track")
+            a_intake = ac3.text_input("Intake", placeholder="e.g. Dec26", key="bm_add_intake")
+            a_bucket = ac4.text_input("Bucket", placeholder="A", key="bm_add_bucket")
+            a_name = st.text_input(
+                "Batch name (typed, never auto-generated)",
+                placeholder="e.g. Nv academy Dec26 elective bucket A Backend",
+                key="bm_add_name",
+            )
+            a_status = st.selectbox("Status", ["active", "inactive"], key="bm_add_status")
+            a_notes = st.text_area("Notes (optional)", key="bm_add_notes")
+            a_modules_text = st.text_area(
+                "Modules (one per line: Module Name | Start Date | End Date — dates optional)",
+                height=100, key="bm_add_modules",
+            )
+            if st.form_submit_button("Preview & validate →", type="primary"):
+                if not a_name.strip() or not a_track.strip() or not a_intake.strip() or not a_bucket.strip():
+                    st.error("Track, Intake, Bucket, and Batch name are all required.")
+                else:
+                    proposed = {
+                        "program": a_program, "track": a_track, "intake": a_intake,
+                        "bucket": a_bucket, "batch_name": a_name, "status": a_status,
+                        "notes": a_notes,
+                    }
+                    issues_before = validate_rows(bm_rows)
+                    issues_after = validate_rows(bm_rows + [proposed])
+                    new_issues = [i for i in issues_after if i not in issues_before]
+                    errors = [i for i in new_issues if i.severity == "ERROR"]
+                    warnings = [i for i in new_issues if i.severity == "WARNING"]
+                    if errors:
+                        for i in errors:
+                            st.error(i.message)
+                        st.caption("Fix the above and submit again — nothing was saved.")
+                    else:
+                        for i in warnings:
+                            st.warning(i.message)
+                        insert_batch(
+                            program=a_program, track=a_track, intake=a_intake,
+                            bucket=a_bucket, batch_name=a_name, status=a_status,
+                            notes=a_notes, created_by="dashboard",
+                            modules=_parse_module_lines(a_modules_text),
+                        )
+                        st.success(f"Added batch '{a_name}'.")
+                        st.rerun()

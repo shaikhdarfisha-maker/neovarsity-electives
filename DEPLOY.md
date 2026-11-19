@@ -1,8 +1,9 @@
 # Deploying the dashboard to Streamlit Community Cloud
 
 This puts the **dashboard** online at a private, access-restricted URL so
-stakeholders can view it. It is **read-only** — it never sends email. The daily
-sending job keeps running on your Mac (unchanged).
+stakeholders can view it. Its "Send emails now" buttons DO send live email
+(see step 4 — `gmail_token_json` is required for them to work here, not
+optional). The daily sending job keeps running on your Mac (unchanged).
 
 Because the repo is **private**, the deployed app is **private too**: only people
 you invite by email can open it. That keeps learner data (PII) protected.
@@ -11,11 +12,12 @@ you invite by email can open it. That keeps learner data (PII) protected.
 
 ## One-time setup (~10 minutes)
 
-### 1. Get the two credential values to paste later
+### 1. Get the credential values to paste later
 In Terminal, print each file and keep the output handy (you'll paste them in step 4):
 
     ! cat data/service_account.json
     ! cat data/oauth_token.json
+    ! cat data/gmail_token.json
 
 ### 2. Sign in to Streamlit Community Cloud
 - Go to **https://share.streamlit.io**
@@ -39,9 +41,15 @@ In Terminal, print each file and keep the output handy (you'll paste them in ste
   values (ask Claude to print the filled-in block, or copy from your local
   `.env` + `data/*.json`):
   - the IDs: `ELECTIVE_GOOGLE_SHEET_ID`, `ELECTIVE_FORM_ID`, `FORM_TRACKING_GID`,
-    and `ALWAYS_EXCLUDE_EMAILS` (= your operator/test email),
+    `GMAIL_SENDER`, and `ALWAYS_EXCLUDE_EMAILS` (= your operator/test email),
   - `service_account_json` = the full output of `cat data/service_account.json`,
-  - `oauth_token_json` = the full output of `cat data/oauth_token.json`.
+  - `oauth_token_json` = the full output of `cat data/oauth_token.json`,
+  - `gmail_token_json` = the full output of `cat data/gmail_token.json`
+    (needed for the "Send emails now" buttons to actually send on this
+    deployment — without it they'll fail with an auth error).
+  - `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` — only once you've set up
+    Supabase for Batch Master (see `supabase/schema.sql`); leave blank until
+    then, Batch Master just stays on Google Sheets.
 - Click **Save**.
 
 ### 5. Deploy

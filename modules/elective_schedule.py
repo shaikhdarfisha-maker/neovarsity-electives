@@ -183,6 +183,7 @@ _TRACK_HEADER_ALIASES = {
     "chosen_bucket": ("chosen_bucket", "chosen bucket", "responded bucket", "bucket chosen", "selected bucket"),
     "reminder_count": ("reminder_count", "reminder count", "reminders sent", "no of reminders"),
     "reminder_dates": ("reminder_dates", "reminder dates", "reminders sent on", "all reminders"),
+    "shift_not_done_reason": ("shift_not_done_reason", "shift not done reason", "not shifted reason", "reason"),
 }
 
 

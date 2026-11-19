@@ -44,6 +44,15 @@ from modules.elective_bucket import get_bucket_options
 def get_shifted_emails() -> set[str]:
     """Emails the operator marked shifted in the Form Responses sheet.
 
+    NO LONGER CONSULTED by modules.elective_runner.build_plan() — Form
+    Tracking's `status` column is now the single source of truth for
+    "has this learner been shifted", set via the dashboard's "Mark shifted"
+    button (modules.form_tracking.apply_updates). Previously this function's
+    result was an independent override that could silently disagree with
+    Form Tracking's own status; that's been collapsed into one source now
+    that a real write path exists for it. Left defined (not deleted) in case
+    it's useful for a one-off reconciliation check against old data.
+
     Source of truth for 'has this learner been shifted' — read from the
     'Shifted or not?' column the operator maintains on the Form Responses tab
     (matched against both the verified and typed email columns). Returns a set

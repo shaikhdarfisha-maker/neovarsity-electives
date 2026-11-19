@@ -10,9 +10,16 @@ Import this module FIRST in dashboard.py, before importing `modules.*`.
 
 Expected secret keys (see .streamlit/secrets.toml.example):
   ELECTIVE_GOOGLE_SHEET_ID, ELECTIVE_FORM_ID, FORM_TRACKING_GID,
-  ELECTIVE_INTAKE, GMAIL_DAILY_CAP  (plain values)
+  ELECTIVE_INTAKE, GMAIL_DAILY_CAP, GMAIL_SENDER,
+  SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY  (plain values)
   service_account_json  (full service-account JSON — for Google Sheets)
   oauth_token_json      (full OAuth token JSON — for reading Google Form responses)
+  gmail_token_json       (full OAuth token JSON — for SENDING reminder email;
+                          previously missing here, which meant the dashboard's
+                          "Send emails now" buttons had no way to actually
+                          authenticate on Streamlit Cloud — fixed alongside the
+                          Supabase/Batch Master migration since this file was
+                          already being touched for that)
 """
 
 from __future__ import annotations
@@ -27,11 +34,14 @@ _ENV_KEYS = (
     "FORM_TRACKING_GID",
     "ELECTIVE_INTAKE",
     "GMAIL_DAILY_CAP",
+    "GMAIL_SENDER",
     "ELECTIVE_FORM_URL",
     "EXCLUDED_TAB",
     "FORM_TRACKING_TAB",
     "ALWAYS_EXCLUDE_EMAILS",
     "DASHBOARD_PASSWORD",
+    "SUPABASE_URL",
+    "SUPABASE_SERVICE_ROLE_KEY",
 )
 
 
@@ -73,6 +83,8 @@ def _materialize() -> None:
                 "GOOGLE_SERVICE_ACCOUNT_JSON")
     # Google Forms (read responses) — OAuth token at the fixed path elective_form expects.
     _write_json("oauth_token_json", "data/oauth_token.json")
+    # Gmail (SEND reminder/invite email) — previously missing; see module docstring.
+    _write_json("gmail_token_json", "data/gmail_token.json", "GMAIL_OAUTH_TOKEN")
 
 
 _materialize()

@@ -83,10 +83,9 @@ def check_eligibility(learner: dict) -> EligibilityResult:
 
     Core-completion rules:
 
-    Academy:
-      - backend_lld_1
-      - backend_lld_2
-      - backend_lld_3
+    Academy (all tracks): HLD completed AND at least one of Backend
+    Capstone / Full Stack Capstone / Backend LLD 4 / Fullstack LLD 4
+    completed AND electives_started_or_completed <= 1.
 
     DSML:
       - base_module_completed = 1
@@ -169,26 +168,41 @@ def check_eligibility(learner: dict) -> EligibilityResult:
                 reason=f"DSML base_module_completed is not 0 or 1 ({base_val!r}).",
             )
 
-        # base_module_completed == 1 -> already done, exclude from the form.
-        if base_val == "1":
+        # base_module_completed means CORE modules completed (confirmed).
+        # 0 -> core not finished yet -> not ready for electives.
+        # 1 -> core finished -> proceed (eligible, subject to the checks below).
+        # NOTE: this was previously inverted (0 treated as eligible, 1 as
+        # "already done, exclude") — a real bug, not a deliberate rule; fixed
+        # here after confirming the field's actual meaning.
+        if base_val == "0":
             return EligibilityResult(
                 eligible=False,
-                status="COMPLETED_ELECTIVES",
+                status="NOT_READY",
                 program=program,
                 track=raw_track,
-                reason="DSML base_module_completed = 1 (already done) — excluded.",
+                reason="DSML base_module_completed = 0 (core modules not yet completed).",
             )
-        # base_val == "0" -> eligible (still needs to choose).
+        # base_val == "1" -> core complete, proceed.
 
     # ---------------------------------------------------------------
     # Academy core completion
+    #
+    # Eligibility rule (revised): HLD completed AND at least one of
+    # Backend Capstone / Full Stack Capstone / Backend LLD 4 / Fullstack
+    # LLD 4 completed AND at most 1 elective started-or-completed so far.
+    # Applies uniformly to Beginner/Intermediate/Advanced (the OLD version
+    # of this check only ran the equivalent "already did electives" gate
+    # for Beginner/Intermediate — this is a deliberate scope widening to
+    # match the revised spec, not an oversight).
     # ---------------------------------------------------------------
 
     else:
-        backend = ["backend_lld_1", "backend_lld_2", "backend_lld_3"]
-        fullstack = ["fullstack_lld_1", "fullstack_lld_2", "fullstack_lld_3"]
-
-        missing_fields = [m for m in (backend + fullstack + ["hld"]) if m not in learner]
+        qualifying_modules = [
+            "backend_capstone", "full_stack_capstone",
+            "backend_lld_4", "fullstack_lld_4",
+        ]
+        required_fields = qualifying_modules + ["hld", "electives_started_or_completed"]
+        missing_fields = [m for m in required_fields if m not in learner]
 
         if missing_fields:
             return EligibilityResult(
@@ -203,20 +217,18 @@ def check_eligibility(learner: dict) -> EligibilityResult:
                 ),
             )
 
-        # Core-complete once the learner finishes their track's LLD 1-3
-        # (Backend OR Fullstack) AND High Level Design.
-        lld_done = (
-            all(_is_completed(learner.get(m)) for m in backend)
-            or all(_is_completed(learner.get(m)) for m in fullstack)
-        )
         hld_done = _is_completed(learner.get("hld"))
+        qualifying_done = any(_is_completed(learner.get(m)) for m in qualifying_modules)
 
-        if not (lld_done and hld_done):
+        if not (hld_done and qualifying_done):
             missing_bits = []
-            if not lld_done:
-                missing_bits.append("LLD (Backend or Fullstack 1/2/3)")
             if not hld_done:
                 missing_bits.append("HLD")
+            if not qualifying_done:
+                missing_bits.append(
+                    "Backend Capstone / Full Stack Capstone / Backend LLD 4 / "
+                    "Fullstack LLD 4 (at least one)"
+                )
             return EligibilityResult(
                 eligible=False,
                 status="NOT_READY",
@@ -225,21 +237,32 @@ def check_eligibility(learner: dict) -> EligibilityResult:
                 reason="Core modules incomplete: " + ", ".join(missing_bits) + ".",
             )
 
-    # ---------------------------------------------------------------
-    # Academy Beg/Int: already completed the default electives?
-    # Default bucket B = DSA for Competitive Programming, Data Engineering,
-    # Product Management. If all three are done, they don't need the form.
-    # ---------------------------------------------------------------
-
-    if program == "academy" and track in ("beginner", "intermediate"):
-        default_modules = ("dsa_for_cp", "data_eng", "product_manager")
-        if all(_is_completed(learner.get(m)) for m in default_modules):
+        # Elective-count gate: electives_started_or_completed is a single
+        # combined count (it does NOT distinguish started from completed —
+        # confirmed against real data before relying on it). More than 1
+        # already started/completed -> exclude; 0 or 1 is fine.
+        raw_count = str(learner.get("electives_started_or_completed")).strip()
+        if not raw_count.lstrip("-").isdigit():
+            return EligibilityResult(
+                eligible=False,
+                status="NEEDS_REVIEW",
+                program=program,
+                track=raw_track,
+                reason=(
+                    f"electives_started_or_completed is not a valid number "
+                    f"({raw_count!r})."
+                ),
+            )
+        if int(raw_count) > 1:
             return EligibilityResult(
                 eligible=False,
                 status="COMPLETED_ELECTIVES",
                 program=program,
                 track=raw_track,
-                reason="Already completed the default electives (DSA, Data Engineering, PM).",
+                reason=(
+                    f"electives_started_or_completed = {raw_count} "
+                    "(more than 1) — excluded."
+                ),
             )
 
     # ---------------------------------------------------------------

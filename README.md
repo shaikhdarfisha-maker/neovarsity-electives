@@ -90,6 +90,12 @@ All tabs live in the one Elective workbook (`ELECTIVE_GOOGLE_SHEET_ID`).
 `DSML - Batch Master` (append-only — never overwrite/delete historical rows;
 retire a batch by setting `Status` to something other than active).
 
+Can be migrated to Supabase and managed from the dashboard's **📦 Batch
+Master** tab instead of typing into the Sheet — see `supabase/schema.sql`
+for the one-time setup. Until that's done, this stays exactly as described
+below (read-only in-app, edited by hand in the Sheet); nothing changes
+automatically.
+
 Grouped layout: one batch = a **header row** carrying the key fields + Batch
 Name, followed by module rows that leave those columns blank (only the header
 row is read for resolution):
@@ -111,16 +117,18 @@ Lookup key: `Program + Persona/Track + Intake + Bucket` → `Batch Name`, where:
 
 **Form Tracking** (one row per learner):
 
-| email | form_sent_date | responded | shifted | last_reminder_date | status | resolved_batch |
-|---|---|---|---|---|---|---|
-| learner@x.com | 2026-09-01 | | | | open | |
+| email | form_sent_date | responded | shifted | last_reminder_date | status | resolved_batch | shift_not_done_reason |
+|---|---|---|---|---|---|---|---|
+| learner@x.com | 2026-09-01 | | | | open | | |
 
 `form_sent_date` is day 0. `status` lifecycle:
 - `open` — active window.
 - `no_change` — responded but chose their **default** bucket (already on it, no shift). Terminal.
-- `pending_shift` — responded + batch resolved; **handed off to a human**, who then does the shift in the admin UI. The resolved batch name is written to `resolved_batch`, and the learner shows in the runner's **PENDING MANUAL SHIFT** list (not re-listed as new each day).
-- `shifted` — the human sets this once the admin-UI shift is done (terminal; drops out).
+- `pending_shift` — responded + batch resolved; **handed off to a human**, who then does the actual shift in Scaler's Admin V2 (that part is still manual — see the v2 roadmap item above). The resolved batch name is written to `resolved_batch`, and the learner shows in the dashboard's Operations tab under **"Responders to move"** (not re-listed as new each day).
+- `shifted` — set via the dashboard's **"✅ Shifted"** button once the Admin V2 move is actually done (terminal; drops off the list). No more hand-editing the Sheet for this.
 - `closed` — set automatically at day 15 for non-responders (terminal; no change made).
+
+`shift_not_done_reason` — a free-text note an operator can save via the dashboard's **"⚠️ Not shifted"** button, WITHOUT changing `status` — the learner stays `pending_shift` and visibly stays on the list, now annotated with why (e.g. "learner's LMS account locked"), so the next person who looks doesn't re-attempt blind.
 
 ---
 
@@ -147,8 +155,18 @@ Live mode requires the one-time Gmail re-authorization below.
 
 ## Dashboard
 
-A live analytics dashboard (eligibility, invitation rollout, responses, bucket
-choices, and the manual-shift action queue):
+A live analytics dashboard with three tabs:
+- **📊 Overview** — stakeholder KPIs, funnel, trends, segment table.
+- **🛠 Operations** — the daily action queue: send invites/reminders now,
+  mark a responder **"✅ Shifted"** or **"⚠️ Not shifted"** (+ a typed
+  reason) right from the list — no more opening the Sheet by hand — and the
+  manual-review queue for responses that couldn't be auto-placed.
+- **📦 Batch Master** — list every batch (with its modules), and once
+  Supabase is set up (see `supabase/schema.sql`), add/edit batches —
+  including future/upcoming intakes — directly here instead of typing into
+  the Sheet. Every save is checked against the same validator the daily job
+  uses, so a typo or accidental duplicate is caught before it affects real
+  learners. Stays read-only (from Google Sheets) until Supabase is configured.
 
 ```bash
 ./dashboard.sh      # runs on port 8502 (8501 is the contest tool)
@@ -177,6 +195,27 @@ python3 reauth_gmail.py
 ```
 
 See `.env.example` for the required environment variables.
+
+### Optional: Batch Master on Supabase
+
+Batch Master works fine on Google Sheets as-is — this is only needed if you
+want to add/edit batches from the dashboard's **📦 Batch Master** tab instead
+of typing into the Sheet. One-time setup:
+
+```bash
+# 1. Create a project at supabase.com, then run supabase/schema.sql in its
+#    SQL editor (Project -> SQL Editor -> New query -> paste -> Run).
+# 2. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to .env
+#    (Project Settings -> API in your Supabase project for both values).
+# 3. Copy the existing Sheets data over, once:
+python3 scripts/backfill_batch_master.py
+# 4. Confirm it matches exactly before relying on it:
+python3 scripts/verify_batch_master_migration.py
+```
+
+Once both env vars are set, `get_batch_master_rows()` / `get_batches_with_modules()`
+automatically read from Supabase instead of Sheets — nothing else changes,
+and this is reversible (just unset the two env vars to go back to Sheets).
 
 ---
 

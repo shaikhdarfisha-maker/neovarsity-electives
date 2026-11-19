@@ -284,11 +284,12 @@ def _get_client() -> gspread.Client:
     return gspread.authorize(credentials, http_client=BackOffHTTPClient)
 
 
-def get_batch_master_rows() -> list[dict]:
-    """Read both per-program Batch Master tabs and return their batch HEADER rows.
-
-    A header row is one with a non-empty Batch Name; the module/date continuation
-    rows below it (blank Program/Track/Intake/Bucket) are skipped. READ-ONLY.
+def _get_batch_master_rows_from_sheets() -> list[dict]:
+    """Read both per-program Batch Master Sheet tabs and return their batch
+    HEADER rows (module/date continuation rows below each are skipped).
+    READ-ONLY. This is the original, always-worked implementation — kept as
+    an explicit function (not just a code path) so scripts/backfill_batch_master.py
+    can call it directly regardless of whether Supabase is configured yet.
     """
     client = _get_client()
     spreadsheet = client.open_by_key(SHEET_ID)
@@ -304,6 +305,48 @@ def get_batch_master_rows() -> list[dict]:
             if str(shaped.get("batch_name")).strip():
                 out.append(shaped)
     return out
+
+
+def _get_batch_master_rows_from_supabase() -> list[dict]:
+    """Read the `batches` table and return rows in the same shape
+    _get_batch_master_rows_from_sheets() does, so _resolve_from_rows() and
+    validate_rows() need zero changes regardless of which source is live.
+    """
+    from modules.supabase_client import get_client as _get_supabase_client
+
+    client = _get_supabase_client()
+    rows = client.table("batches").select("*").execute().data or []
+    out: list[dict] = []
+    for raw in rows:
+        out.append({
+            "program": raw.get("program", ""),
+            "track": raw.get("track", ""),
+            "intake": raw.get("intake", ""),
+            "bucket": raw.get("bucket", ""),
+            "batch_name": raw.get("batch_name", ""),
+            "status": raw.get("status", ""),
+            "notes": raw.get("notes", ""),
+            "_raw": raw,
+        })
+    return out
+
+
+def get_batch_master_rows() -> list[dict]:
+    """Read both per-program Batch Master tabs and return their batch HEADER rows.
+
+    A header row is one with a non-empty Batch Name; the module/date continuation
+    rows below it (blank Program/Track/Intake/Bucket) are skipped. READ-ONLY.
+
+    Reads from Supabase once SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY are set
+    (see modules/supabase_client.py) AND scripts/backfill_batch_master.py has
+    been run; otherwise falls back to the original Google Sheets read, so
+    nothing changes until that one-time setup is actually done.
+    """
+    from modules.supabase_client import is_configured as _supabase_configured
+
+    if _supabase_configured():
+        return _get_batch_master_rows_from_supabase()
+    return _get_batch_master_rows_from_sheets()
 
 
 def resolve_batch(
@@ -325,6 +368,110 @@ def resolve_batch(
     return _resolve_from_rows(
         rows, program=program, track=track, intake=intake, bucket=bucket, flavor=flavor,
     )
+
+
+# --------------------------------------------------------------------------- #
+# Supabase writes — used by the dashboard's "Batch Master" tab only.
+# Google Sheets was never written to for Batch Master (by design); these
+# functions only exist against Supabase and raise clearly if it isn't set up.
+# --------------------------------------------------------------------------- #
+
+def insert_batch(
+    *,
+    program: str,
+    track: str,
+    intake: str,
+    bucket: str,
+    batch_name: str,
+    status: str = "active",
+    notes: str = "",
+    created_by: str = "",
+    modules: Optional[list[dict]] = None,
+) -> int:
+    """Insert one new batch (+ its modules). Returns the new batch id.
+
+    `modules` is a list of {"module_name": str, "start_date": str, "end_date": str},
+    in display order — order is preserved via sort_order.
+    """
+    from modules.supabase_client import get_client as _get_supabase_client
+
+    client = _get_supabase_client()
+    row = {
+        "program": program.strip().lower(),
+        "track": track.strip(),
+        "intake": intake.strip(),
+        "bucket": bucket.strip().upper(),
+        "batch_name": batch_name.strip(),
+        "status": status.strip() or "active",
+        "notes": notes.strip(),
+        "created_by": created_by.strip(),
+    }
+    inserted = client.table("batches").insert(row).execute().data
+    batch_id = inserted[0]["id"]
+    if modules:
+        mod_rows = [
+            {
+                "batch_id": batch_id,
+                "module_name": m["module_name"].strip(),
+                "start_date": m.get("start_date", "").strip(),
+                "end_date": m.get("end_date", "").strip(),
+                "sort_order": i,
+            }
+            for i, m in enumerate(modules)
+            if m.get("module_name", "").strip()
+        ]
+        if mod_rows:
+            client.table("batch_modules").insert(mod_rows).execute()
+    return batch_id
+
+
+def update_batch(batch_id: int, **fields) -> None:
+    """Update one batch's fields (e.g. status, notes, batch_name). Bumps updated_at."""
+    from datetime import datetime, timezone
+
+    from modules.supabase_client import get_client as _get_supabase_client
+
+    client = _get_supabase_client()
+    fields = {**fields, "updated_at": datetime.now(timezone.utc).isoformat()}
+    client.table("batches").update(fields).eq("id", batch_id).execute()
+
+
+def get_batch_modules(batch_id: int) -> list[dict]:
+    """Read one batch's modules, in order. Supabase-only (used by the edit form)."""
+    from modules.supabase_client import get_client as _get_supabase_client
+
+    client = _get_supabase_client()
+    rows = (
+        client.table("batch_modules")
+        .select("*")
+        .eq("batch_id", batch_id)
+        .order("sort_order")
+        .execute()
+        .data
+        or []
+    )
+    return rows
+
+
+def replace_batch_modules(batch_id: int, modules: list[dict]) -> None:
+    """Replace one batch's module list wholesale (used by the edit form)."""
+    from modules.supabase_client import get_client as _get_supabase_client
+
+    client = _get_supabase_client()
+    client.table("batch_modules").delete().eq("batch_id", batch_id).execute()
+    mod_rows = [
+        {
+            "batch_id": batch_id,
+            "module_name": m["module_name"].strip(),
+            "start_date": m.get("start_date", "").strip(),
+            "end_date": m.get("end_date", "").strip(),
+            "sort_order": i,
+        }
+        for i, m in enumerate(modules)
+        if m.get("module_name", "").strip()
+    ]
+    if mod_rows:
+        client.table("batch_modules").insert(mod_rows).execute()
 
 
 # --------------------------------------------------------------------------- #

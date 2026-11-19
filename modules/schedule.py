@@ -41,11 +41,16 @@ def _when(start: object, end: object) -> str:
     return "To be scheduled"
 
 
-def get_batches_with_modules() -> list[dict]:
-    """Read both Batch Master tabs; return each batch with its module list.
+def _group_batch_master_rows_raw() -> list[dict]:
+    """Read both Batch Master Sheet tabs; group each header row with its
+    module continuation rows, keeping RAW start_date/end_date (not joined
+    into a display string yet). Shared by both the display-shaped reader
+    below and scripts/backfill_batch_master.py, which needs the real dates
+    — not _when()'s collapsed "<start> to <end>" string — to backfill
+    without permanently discarding them.
 
-    Each item: {program, track, intake, bucket, batch_name, status, flavor,
-    modules: [(module_name, when_str), ...]} (grouped/forward-filled).
+    Each item: {program, track, intake, bucket, batch_name, status,
+    modules: [{"module_name", "start_date", "end_date"}, ...]}.
     """
     ss = _get_client().open_by_key(SHEET_ID)
     out: list[dict] = []
@@ -77,14 +82,91 @@ def get_batches_with_modules() -> list[dict]:
                     "program": g("program"), "track": g("persona/track"),
                     "intake": g("intake"), "bucket": g("bucket"),
                     "batch_name": g("batch name"), "status": g("status"),
-                    "flavor": _flavor_of(g("persona/track")), "modules": [],
+                    "modules": [],
                 }
                 out.append(cur)
             if cur is not None:
                 mod = g("module name")
                 if mod:
-                    cur["modules"].append((mod, _when(g("start date"), g("end date"))))
+                    cur["modules"].append({
+                        "module_name": mod,
+                        "start_date": g("start date"),
+                        "end_date": g("end date"),
+                    })
     return out
+
+
+def _get_batches_with_modules_from_sheets() -> list[dict]:
+    """Read both Batch Master Sheet tabs; return each batch with its module list.
+
+    Each item: {program, track, intake, bucket, batch_name, status, flavor,
+    modules: [(module_name, when_str), ...]} (grouped/forward-filled). This is
+    the original, always-worked implementation — kept explicit so
+    scripts/backfill_batch_master.py can call it directly regardless of
+    whether Supabase is configured yet.
+    """
+    out = []
+    for b in _group_batch_master_rows_raw():
+        out.append({
+            "program": b["program"], "track": b["track"],
+            "intake": b["intake"], "bucket": b["bucket"],
+            "batch_name": b["batch_name"], "status": b["status"],
+            "flavor": _flavor_of(b["track"]),
+            "modules": [
+                (m["module_name"], _when(m["start_date"], m["end_date"]))
+                for m in b["modules"]
+            ],
+        })
+    return out
+
+
+def _get_batches_with_modules_from_supabase() -> list[dict]:
+    """Read `batches` + `batch_modules`; return the same shape
+    _get_batches_with_modules_from_sheets() does.
+    """
+    from modules.supabase_client import get_client as _get_supabase_client
+
+    client = _get_supabase_client()
+    batch_rows = client.table("batches").select("*").execute().data or []
+    out: list[dict] = []
+    for b in batch_rows:
+        mod_rows = (
+            client.table("batch_modules")
+            .select("*")
+            .eq("batch_id", b["id"])
+            .order("sort_order")
+            .execute()
+            .data
+            or []
+        )
+        out.append({
+            "program": b.get("program", ""), "track": b.get("track", ""),
+            "intake": b.get("intake", ""), "bucket": b.get("bucket", ""),
+            "batch_name": b.get("batch_name", ""), "status": b.get("status", ""),
+            "flavor": _flavor_of(b.get("track", "")),
+            "modules": [
+                (m.get("module_name", ""), _when(m.get("start_date"), m.get("end_date")))
+                for m in mod_rows
+            ],
+        })
+    return out
+
+
+def get_batches_with_modules() -> list[dict]:
+    """Read both Batch Master tabs; return each batch with its module list.
+
+    Each item: {program, track, intake, bucket, batch_name, status, flavor,
+    modules: [(module_name, when_str), ...]} (grouped/forward-filled).
+
+    Reads from Supabase once SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY are set
+    (see modules/supabase_client.py) AND scripts/backfill_batch_master.py has
+    been run; otherwise falls back to the original Google Sheets read.
+    """
+    from modules.supabase_client import is_configured as _supabase_configured
+
+    if _supabase_configured():
+        return _get_batches_with_modules_from_supabase()
+    return _get_batches_with_modules_from_sheets()
 
 
 # Map a learner's raw track to the get_bucket_options track key.

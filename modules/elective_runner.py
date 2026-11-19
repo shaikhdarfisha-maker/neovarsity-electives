@@ -43,6 +43,7 @@ from modules.elective_schedule import (
     REMIND,
     SHIFT,
     SKIP,
+    TERMINAL_STATUSES,
     WAIT,
     WINDOW_DAYS,
     Decision,
@@ -171,6 +172,18 @@ def build_plan(
 
         sent_blank = str(row.get("form_sent_date") or "").strip() == ""
 
+        # A stored terminal status (e.g. no_change, closed) always wins,
+        # even for a learner who was never actually sent the form —
+        # historically unreachable (terminal statuses only ever resulted
+        # from the normal post-invite flow below), but now reachable via a
+        # manual one-off correction (e.g. discovering after the fact that
+        # someone already completed their default electives outside the
+        # form). Without this check, such a learner would fall straight
+        # into the sent_blank/not-responded branch below and be re-invited,
+        # silently ignoring the status that was deliberately set to stop that.
+        if sent_blank and str(row.get("status") or "").strip().lower() in TERMINAL_STATUSES:
+            continue
+
         # Exclusion rules only gate NOT-YET-INVITED learners. Anyone we've
         # already sent the form to (day 0 recorded) stays in the flow to the
         # end — reminders + shift/close if they respond — even if a newer
@@ -178,7 +191,16 @@ def build_plan(
         # already sent. Newly-added exclusions apply going forward, to learners
         # not yet invited.
         lr = learner_index.get(key)
-        if sent_blank and lr is not None and lr.get("form_status") != "FORM_REQUIRED":
+        # No current Academy/DSML roster record at all (e.g. they've left the
+        # program, a typo'd email, or a stale pre-automation row) — there is
+        # nothing to check eligibility against, so fail closed and don't
+        # invite, rather than silently falling through to "not yet invited,
+        # not responded -> invite" with zero verification. Matches this
+        # codebase's existing never-guess principle everywhere else (batch
+        # resolution, bucket parsing, etc.).
+        if sent_blank and lr is None:
+            continue
+        if sent_blank and lr.get("form_status") != "FORM_REQUIRED":
             continue
 
         # Not yet invited (no day 0 recorded) and hasn't responded -> send the
@@ -192,14 +214,17 @@ def build_plan(
         # A response is honoured even if it arrived before a formal invite:
         # use today as a day-0 stand-in so it isn't skipped for a blank date.
         eff_sent = today.isoformat() if sent_blank else row.get("form_sent_date")
-        # "Shifted or not?" in Form Responses is the source of truth for shifts:
-        # mark those learners shifted (terminal) regardless of the stored status.
-        eff_status = "shifted" if key in shifted_norm else row.get("status")
+        # Form Tracking's `status` is the ONLY shifted-signal now — set via the
+        # dashboard's "Mark shifted" button (modules/form_tracking.apply_updates).
+        # Previously this also checked "Shifted or not?" in the raw Form
+        # Responses sheet as an independent override; that's been collapsed
+        # into this one source since a real UI write path now exists for it
+        # (two sources that could silently disagree was never actually needed).
         decision = decide(
             form_sent_date=eff_sent,
             responded=responded,
             shifted=_truthy(row.get("shifted")),
-            status=eff_status,
+            status=row.get("status"),
             last_reminder_date=row.get("last_reminder_date"),
             today=today,
         )
@@ -552,7 +577,15 @@ def send_now(
         return {"kind": kind, "due": 0, "sent": 0, "held": True,
                 "cap_remaining_today": 0, "already_sent_today": 0, "enrolled": 0}
 
-    tracking_rows, learner_index, responded_emails, batch_rows = _load_live(intake, today)
+    # Pre-existing bug fixed here in passing: _load_live() has always returned
+    # a 5-tuple (tracking_rows, learner_index, responded_emails, batch_rows,
+    # shifted_emails), but this call site only unpacked 4 — a guaranteed
+    # ValueError the moment send_now() actually reached this line. It never
+    # surfaced because comms_held() (checked just above) has been true the
+    # whole time this code existed, so this line was never actually executed
+    # in production. Caught while touching this file for an unrelated change
+    # (collapsing the shifted-signal in build_plan(), below).
+    tracking_rows, learner_index, responded_emails, batch_rows, _shifted_emails = _load_live(intake, today)
     plan = build_plan(
         tracking_rows=tracking_rows, learner_index=learner_index,
         responded_emails=responded_emails, batch_rows=batch_rows,

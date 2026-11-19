@@ -36,12 +36,17 @@ _FIELD_HEADERS = {
     "chosen_bucket": ("chosen_bucket", "chosen bucket", "responded bucket", "bucket chosen", "selected bucket"),
     "reminder_count": ("reminder_count", "reminder count", "reminders sent", "no of reminders"),
     "reminder_dates": ("reminder_dates", "reminder dates", "reminders sent on", "all reminders"),
+    "shift_not_done_reason": ("shift_not_done_reason", "shift not done reason", "not shifted reason", "reason"),
 }
 
 # Fields this module is allowed to write (never email/responded).
 # form_sent_date is stamped when the initial invitation is actually sent.
+# shift_not_done_reason is written WITHOUT touching status — see dashboard.py's
+# "Mark not shifted" button: the learner stays pending_shift and visibly stays
+# on the Operations list, now annotated with why, instead of dropping off.
 _WRITABLE = ("form_sent_date", "last_reminder_date", "status", "resolved_batch",
-             "enrolled_date", "chosen_bucket", "reminder_count", "reminder_dates")
+             "enrolled_date", "chosen_bucket", "reminder_count", "reminder_dates",
+             "shift_not_done_reason")
 
 
 def _worksheet(write: bool = False):
