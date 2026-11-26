@@ -365,30 +365,24 @@ overview, operations, batch_master_tab = st.tabs(
 # OVERVIEW (stakeholders)
 # --------------------------------------------------------------------------- #
 with overview:
-    st.subheader("Headline")
-    k = st.columns(4)
-    k[0].metric("Coverage (invited)", f"{(inv_n/elig_n*100 if elig_n else 0):.0f}%",
-                help=f"{inv_n:,} of {elig_n:,} eligible learners invited")
-    k[1].metric("Response rate", f"{(resp_n/inv_n*100 if inv_n else 0):.0f}%",
-                help=f"{resp_n:,} of {inv_n:,} invited have responded")
-    k[2].metric("Responded", f"{resp_n:,}")
-    days_left = math.ceil(remaining_invite / DAILY_CAP) if remaining_invite else 0
-    k[3].metric("Invites finish in", "done" if days_left == 0 else f"~{days_left} day(s)",
-                help=f"{remaining_invite:,} left at {DAILY_CAP}/day")
-
-    st.subheader("Shifts")
-    s = st.columns(3)
-    s[0].metric("Pending to shift", f"{ready_n:,}",
-                help="Responders awaiting the manual Admin-V2 move — includes "
-                     f"{review_n:,} needing review (bucket not auto-resolved yet)")
-    s[1].metric("Shifted (done)", f"{shifted_n:,}",
-                help="Learners marked status=shifted in Form Tracking")
-    s[2].metric("No move needed", f"{nomove_n:,}",
-                help="Responded but stay put — chose their default bucket / already settled")
-    st.caption(
-        f"Responded ({resp_n}) = Pending to shift ({ready_n}) "
-        f"+ Shifted ({shifted_n}) + No move needed ({nomove_n})."
+    # Simple, front-and-centre answer: how many eligible learners, program-wise,
+    # still need the form rolled out (eligible, not yet invited, not excluded).
+    st.subheader("🚀 Eligible to roll out the form")
+    rollout = (
+        f[f["needs_invite"]].groupby("program").size()
+        .reset_index(name="count").sort_values("count", ascending=False)
     )
+    rollout_total = int(f["needs_invite"].sum())
+    if rollout_total == 0:
+        st.success("Nobody is waiting — the form has been rolled out to all eligible learners.")
+    else:
+        cols = st.columns(len(rollout) + 1)
+        cols[0].metric("Total to invite", f"{rollout_total:,}")
+        for i, r in enumerate(rollout.itertuples(index=False), start=1):
+            cols[i].metric(str(r.program), f"{int(r.count):,}")
+    st.caption("Eligible and not yet invited. Already excludes graduated, policy, "
+               "and already-completed learners.")
+    st.divider()
 
     st.subheader("Reminders")
     rm = st.columns(3)
@@ -414,10 +408,6 @@ with overview:
                 help="Learners auto-enrolled by the daily job in the last 7 days")
     w[1].metric("Newly invited", f"{_recent('invited_date'):,}")
     w[2].metric("Newly responded", f"{_recent('responded_date'):,}")
-
-    st.subheader("Invitation rollout")
-    pct = inv_n / elig_n if elig_n else 0
-    st.progress(min(pct, 1.0), text=f"Invited {inv_n:,} of {elig_n:,} eligible ({pct*100:.0f}%)")
 
     st.subheader("By program & persona")
     grp = f.groupby(["program", "persona"]).agg(
