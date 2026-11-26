@@ -23,3 +23,9 @@ data/elective_recommendations.csv
 # Misc
 .DS_Store
 logs/*.log
+
+# Power BI watcher local state (machine-specific)
+data/.powerbi_last_seen
+
+# Static policy-learner exclusion list (PII — stays local)
+data/policy_excluded_emails.txt

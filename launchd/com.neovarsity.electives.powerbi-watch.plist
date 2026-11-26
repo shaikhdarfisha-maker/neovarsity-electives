@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.neovarsity.electives.powerbi-watch</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/zsh</string>
+        <string>-lc</string>
+        <string>/Users/darfisha/neovarsity-electives/run_powerbi_watch.sh</string>
+    </array>
+    <key>WatchPaths</key>
+    <array>
+        <string>/Users/darfisha/Downloads</string>
+    </array>
+    <!-- Safety-net: also run every 30 min in case WatchPaths misses a
+         download. The script is state-guarded, so a run with no new export
+         exits instantly and does no work. -->
+    <key>StartInterval</key>
+    <integer>1800</integer>
+    <key>RunAtLoad</key>
+    <false/>
+    <key>StandardOutPath</key>
+    <string>/Users/darfisha/neovarsity-electives/logs/powerbi-watch.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/darfisha/neovarsity-electives/logs/powerbi-watch.err.log</string>
+</dict>
+</plist>

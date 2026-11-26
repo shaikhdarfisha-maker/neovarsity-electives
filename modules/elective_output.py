@@ -188,6 +188,16 @@ def build_output() -> list[dict[str, Any]]:
     rows = get_all_learners()
     form_responses = _get_form_responses()
     excluded = get_excluded_emails()
+
+    # Power BI completion check: a DSML beginner who has completed AT LEAST ONE
+    # module of their default bucket (bucket A = Neural Networks / Computer
+    # Vision / Natural Language Processing) needs no invite. Loaded once from the
+    # latest ~/Downloads export; fails OPEN (empty map -> invite normally) when
+    # no export is present.
+    from modules.powerbi_exclusions import load_completion_map, skip_invite_powerbi
+
+    completed_by_email, _pbi_path = load_completion_map()
+
     output = []
 
     for learner in rows:
@@ -227,10 +237,10 @@ def build_output() -> list[dict[str, Any]]:
                 response, program=eligibility.program, track=eligibility.track,
             )
 
-        # Graduated / excluded learners never receive the form.
+        # Graduated / policy / otherwise-excluded learners never receive the form.
         if (row["email"] or "").strip().lower() in excluded:
             row["form_status"] = "EXCLUDED"
-            row["form_reason"] = "Graduated — excluded from elective form."
+            row["form_reason"] = "Graduated or policy learner — excluded from elective form."
             output.append(row)
             continue
 
@@ -259,6 +269,19 @@ def build_output() -> list[dict[str, Any]]:
         row["default_bucket"] = bucket_options.default_bucket
         row["form_status"] = bucket_options.status
         row["form_reason"] = bucket_options.reason
+
+        # Completed at least one default-bucket module (per Power BI) -> no
+        # invite. Only overrides learners who would otherwise be invited; anyone
+        # not FORM_REQUIRED (already placed, excluded, needs review) is left as
+        # is. Fails open when no export is loaded (completed_by_email is empty).
+        if row["form_status"] == "FORM_REQUIRED" and skip_invite_powerbi(
+            row, completed_by_email
+        ):
+            row["form_status"] = "ALREADY_COMPLETED"
+            row["form_reason"] = (
+                "Completed at least one default-bucket module "
+                f"({row['default_bucket']}) per Power BI — no invite needed."
+            )
 
         output.append(row)
 
