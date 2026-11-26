@@ -325,17 +325,11 @@ def _load_live(intake: str, today: date):
 
     from modules.batch_master import get_batch_master_rows
     from modules.elective_output import build_output, _get_form_responses
+    from modules.form_tracking import get_tracking_rows
 
-    # Form Tracking tab lives in the same Elective workbook.
-    import os
-    import gspread
-    from modules.batch_master import _get_client, SHEET_ID
-
-    tracking_tab = os.getenv("FORM_TRACKING_TAB", "Form Tracking")
-    client = _get_client()
-    ss = client.open_by_key(SHEET_ID)
-    ws = ss.worksheet(tracking_tab)
-    tracking_rows = [shape_tracking_row(r) for r in ws.get_all_records()]
+    # Form Tracking is read source-agnostically (Sheets or Supabase, chosen by
+    # is_configured()); the shaping layer is unchanged.
+    tracking_rows = [shape_tracking_row(r) for r in get_tracking_rows()]
 
     responded_emails = set(_get_form_responses().keys())
 

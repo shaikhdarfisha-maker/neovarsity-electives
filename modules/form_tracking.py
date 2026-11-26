@@ -1,11 +1,15 @@
 """
-Form Tracking tab I/O for the elective daily job.
+Form Tracking I/O for the elective daily job.
 
-Reads the per-learner window state and writes back only two fields:
-  - last_reminder_date  (after a reminder is sent)
-  - status              (e.g. 'closed' at day 15)
+Reads the per-learner window state and writes back the fields in `_WRITABLE`
+(reminder dates/counts, status, resolved batch, etc.). Never touches
+email / responded / shifted.
 
-Never touches form_sent_date / responded / email. Write access needs the
+Backed by Google Sheets OR Supabase, chosen per call by
+modules.supabase_client.is_configured() — mirroring modules.batch_master. Until
+SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are set (and the data is backfilled via
+scripts/backfill_form_tracking.py) everything stays on Sheets, so nothing
+changes behaviour until that one-time setup is done. Sheets writes need the
 service account to be an Editor on the sheet.
 """
 
@@ -67,8 +71,53 @@ def apply_updates(updates_by_email: dict[str, dict[str, str]]) -> dict:
     """Write field updates for the given learners.
 
     updates_by_email: {email: {'last_reminder_date': '2026-08-31', 'status': 'closed'}}
-    Only 'last_reminder_date' and 'status' are writable. Returns a small summary.
+    Only `_WRITABLE` fields are written. Returns {updated, cells, missing} — the
+    same shape from either backend. Routes to Supabase once configured.
     """
+    from modules.supabase_client import is_configured as _supabase_configured
+
+    if _supabase_configured():
+        return _apply_updates_to_supabase(updates_by_email)
+    return _apply_updates_to_sheets(updates_by_email)
+
+
+def _apply_updates_to_supabase(updates_by_email: dict[str, dict[str, str]]) -> dict:
+    """Supabase form_tracking writer. Mirrors the Sheets semantics exactly:
+    only updates rows that already exist (never inserts), only writes `_WRITABLE`
+    fields, and returns {updated, cells, missing} where `cells` counts the fields
+    actually written (one per field, matching the Sheets A1-range count)."""
+    from datetime import datetime, timezone
+
+    from modules.supabase_client import get_client as _get_supabase_client
+
+    updates_by_email = {
+        (e or "").strip().lower(): f for e, f in updates_by_email.items() if e
+    }
+    if not updates_by_email:
+        return {"updated": 0, "cells": 0, "missing": []}
+
+    client = _get_supabase_client()
+    existing_rows = client.table("form_tracking").select("email").execute().data or []
+    existing = {str(r.get("email") or "").strip().lower() for r in existing_rows}
+
+    updated = 0
+    cells = 0
+    missing = []
+    for email, fields in updates_by_email.items():
+        if email not in existing:
+            missing.append(email)
+            continue
+        writable = {f: v for f, v in fields.items() if f in _WRITABLE}
+        if not writable:
+            continue
+        payload = {**writable, "updated_at": datetime.now(timezone.utc).isoformat()}
+        client.table("form_tracking").update(payload).eq("email", email).execute()
+        updated += 1
+        cells += len(writable)
+    return {"updated": updated, "cells": cells, "missing": missing}
+
+
+def _apply_updates_to_sheets(updates_by_email: dict[str, dict[str, str]]) -> dict:
     updates_by_email = {
         (e or "").strip().lower(): f for e, f in updates_by_email.items() if e
     }
@@ -118,11 +167,8 @@ def apply_updates(updates_by_email: dict[str, dict[str, str]]) -> dict:
     return {"updated": updated, "cells": len(requests), "missing": missing}
 
 
-def add_learners(emails) -> int:
-    """Append tracking rows (status=open, blank day 0) for emails not already
-    present. Idempotent — used to enrol newly-eligible learners each run.
-    Returns the number of rows actually appended.
-    """
+def _dedup_emails(emails) -> list[str]:
+    """Order-preserving de-dup of a raw email iterable (strip, skip blanks)."""
     wanted = []
     seen = set()
     for e in emails:
@@ -130,6 +176,49 @@ def add_learners(emails) -> int:
         if key and key not in seen:
             seen.add(key)
             wanted.append(str(e).strip())
+    return wanted
+
+
+def add_learners(emails) -> int:
+    """Append tracking rows (status=open) for emails not already present.
+    Idempotent — used to enrol newly-eligible learners each run. Returns the
+    number of rows actually appended. Routes to Supabase once configured.
+    """
+    from modules.supabase_client import is_configured as _supabase_configured
+
+    if _supabase_configured():
+        return _add_learners_to_supabase(emails)
+    return _add_learners_to_sheets(emails)
+
+
+def _add_learners_to_supabase(emails) -> int:
+    """Insert status=open rows for emails not already in form_tracking. The email
+    PK + ignore_duplicates makes this idempotent; returns rows actually added."""
+    from modules.supabase_client import get_client as _get_supabase_client
+
+    wanted = _dedup_emails(emails)
+    if not wanted:
+        return 0
+
+    client = _get_supabase_client()
+    existing_rows = client.table("form_tracking").select("email").execute().data or []
+    existing = {str(r.get("email") or "").strip().lower() for r in existing_rows}
+
+    today = date.today().isoformat()
+    new_rows = [
+        {"email": e.strip().lower(), "status": "open", "enrolled_date": today}
+        for e in wanted
+        if e.lower() not in existing
+    ]
+    if new_rows:
+        client.table("form_tracking").upsert(
+            new_rows, on_conflict="email", ignore_duplicates=True
+        ).execute()
+    return len(new_rows)
+
+
+def _add_learners_to_sheets(emails) -> int:
+    wanted = _dedup_emails(emails)
     if not wanted:
         return 0
 
@@ -165,3 +254,29 @@ def add_learners(emails) -> int:
     if new_rows:
         ws.append_rows(new_rows, value_input_option="RAW")
     return len(new_rows)
+
+
+def get_tracking_rows() -> list[dict]:
+    """Read every Form Tracking row as a raw dict (unshaped). Callers still pass
+    these through modules.elective_schedule.shape_tracking_row(), so the source
+    (Sheets vs Supabase) is invisible to them. Routes to Supabase once configured.
+    """
+    from modules.supabase_client import is_configured as _supabase_configured
+
+    if _supabase_configured():
+        return _get_tracking_rows_from_supabase()
+    return _get_tracking_rows_from_sheets()
+
+
+def _get_tracking_rows_from_sheets() -> list[dict]:
+    return _worksheet(write=False).get_all_records()
+
+
+def _get_tracking_rows_from_supabase() -> list[dict]:
+    """Supabase form_tracking rows. Column names are the canonical field names,
+    which shape_tracking_row() already accepts via its alias lists, so no
+    remapping is needed here."""
+    from modules.supabase_client import get_client as _get_supabase_client
+
+    client = _get_supabase_client()
+    return client.table("form_tracking").select("*").execute().data or []

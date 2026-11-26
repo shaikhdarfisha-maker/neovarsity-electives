@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.neovarsity.electives.sync</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/zsh</string>
+        <string>-lc</string>
+        <string>/Users/darfisha/neovarsity-electives/run_sync.sh</string>
+    </array>
+    <!-- Refresh the roster + excluded mirror every 30 min AND shortly before each
+         daily send (08:55, 11:55, 14:55, 17:55, 20:55) so the job reads fresh data. -->
+    <key>StartInterval</key>
+    <integer>1800</integer>
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>55</integer></dict>
+        <dict><key>Hour</key><integer>11</integer><key>Minute</key><integer>55</integer></dict>
+        <dict><key>Hour</key><integer>14</integer><key>Minute</key><integer>55</integer></dict>
+        <dict><key>Hour</key><integer>17</integer><key>Minute</key><integer>55</integer></dict>
+        <dict><key>Hour</key><integer>20</integer><key>Minute</key><integer>55</integer></dict>
+    </array>
+    <key>RunAtLoad</key>
+    <false/>
+    <key>StandardOutPath</key>
+    <string>/Users/darfisha/neovarsity-electives/logs/sync.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/darfisha/neovarsity-electives/logs/sync.err.log</string>
+</dict>
+</plist>

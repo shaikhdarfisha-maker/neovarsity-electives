@@ -35,6 +35,28 @@ _EMAIL_HEADERS = {"email", "learner email", "e-mail"}
 # hard-coded in this (public) repo — set it in .env locally and in the Streamlit
 # secret on cloud. Use for operator/test submissions that must never be counted.
 # (The excluded-sheet tab is an IMPORTRANGE formula spill and cannot be written to.)
+# Static policy-learner exclusion list — a one-time snapshot (not live), kept in
+# a local file of one-email-per-line ('#' lines ignored). These learners (from
+# the Policy + Autofinalise Tracker) are never invited to electives, alongside
+# the graduated list. Gitignored (PII), so it stays on the machine that runs the
+# job rather than in the repo; override the path with POLICY_EXCLUDE_FILE.
+POLICY_EXCLUDE_FILE = os.getenv("POLICY_EXCLUDE_FILE", "data/policy_excluded_emails.txt")
+
+
+def _load_policy_excludes() -> set[str]:
+    """Lower-cased emails from the static policy file; empty set if absent."""
+    out: set[str] = set()
+    try:
+        with open(POLICY_EXCLUDE_FILE) as fh:
+            for line in fh:
+                e = line.strip().lower()
+                if e and not e.startswith("#"):
+                    out.add(e)
+    except FileNotFoundError:
+        pass
+    return out
+
+
 _ALWAYS_EXCLUDE = {
     e.strip().lower()
     for e in os.getenv("ALWAYS_EXCLUDE_EMAILS", "").split(",")
@@ -43,12 +65,34 @@ _ALWAYS_EXCLUDE = {
 
 
 def get_excluded_emails() -> set[str]:
-    """Return the set of lower-cased emails to exclude. Empty if no tab/config.
+    """Return the set of lower-cased emails to exclude.
 
-    Reads raw values (not get_all_records) so it tolerates blank/duplicate
-    header cells that a maintained graduated-learners export often has.
+    Three sources, always unioned: the env ALWAYS_EXCLUDE_EMAILS, the local
+    policy file, and the graduated list. The graduated list comes from Supabase
+    (excluded_emails table) when ROSTER_SOURCE=supabase and configured, else from
+    the live Google Sheets "excluded sheet" IMPORTRANGE tab.
     """
-    out: set[str] = set(_ALWAYS_EXCLUDE)
+    from modules.supabase_client import use_supabase_roster
+
+    out: set[str] = set(_ALWAYS_EXCLUDE) | _load_policy_excludes()
+    if use_supabase_roster():
+        return out | _get_excluded_from_supabase()
+    return out | _get_excluded_from_sheets()
+
+
+def _get_excluded_from_supabase() -> set[str]:
+    """Lower-cased emails from the excluded_emails table (graduated list)."""
+    from modules.supabase_client import get_client as _get_supabase_client
+
+    client = _get_supabase_client()
+    rows = client.table("excluded_emails").select("email").execute().data or []
+    return {str(r.get("email") or "").strip().lower() for r in rows if r.get("email")}
+
+
+def _get_excluded_from_sheets() -> set[str]:
+    """Lower-cased emails from the "excluded sheet" IMPORTRANGE tab. Reads raw
+    values (not get_all_records) to tolerate blank/duplicate header cells."""
+    out: set[str] = set()
     if not SHEET_ID:
         return out
     creds = Credentials.from_service_account_file(SERVICE_ACCOUNT_FILE, scopes=SCOPES)

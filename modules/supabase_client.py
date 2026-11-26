@@ -22,6 +22,13 @@ load_dotenv()
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
 
+# Whether the learner roster + graduated-exclusion reads come from Supabase.
+# Deliberately a SEPARATE flag from is_configured(): those two stores are
+# externally/continuously maintained and only mirrored into Supabase by the
+# sync scripts, so we never want them silently served from a possibly-stale
+# cache just because Batch Master (is_configured) is on. Default 'sheets'.
+ROSTER_SOURCE = os.getenv("ROSTER_SOURCE", "sheets").strip().lower()
+
 _client = None
 
 
@@ -35,6 +42,15 @@ def is_configured() -> bool:
     env vars are actually set.
     """
     return bool(SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY)
+
+
+def use_supabase_roster() -> bool:
+    """True when the roster + excluded-emails reads should come from Supabase:
+    ROSTER_SOURCE == 'supabase' AND Supabase is configured. Both conditions are
+    required so a missing-keys or deliberately-sheets setup always falls back to
+    the live Google Sheets source.
+    """
+    return ROSTER_SOURCE == "supabase" and is_configured()
 
 
 def get_client():

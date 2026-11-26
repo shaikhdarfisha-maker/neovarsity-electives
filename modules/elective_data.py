@@ -47,29 +47,48 @@ def _get_client() -> gspread.Client:
 
 def get_learners(program: str) -> list[dict]:
     """
-    Read all learner records for a program.
+    Read all learner records for a program ("academy" / "dsml"). READ-ONLY.
 
-    program must be:
-        academy
-        dsml
-
-    This function is READ-ONLY.
+    Reads from Supabase when ROSTER_SOURCE=supabase and Supabase is configured
+    (and a sync has populated learner_roster); otherwise the live Google Sheets
+    tab. See modules/supabase_client.use_supabase_roster().
     """
     program = program.strip().lower()
-
-    tab_map = {
-        "academy": "Academy",
-        "dsml": "DSML",
-    }
-
-    if program not in tab_map:
+    if program not in ("academy", "dsml"):
         raise ValueError(f"Unsupported program: {program}")
 
+    from modules.supabase_client import use_supabase_roster
+
+    if use_supabase_roster():
+        return _get_learners_from_supabase(program)
+    return _get_learners_from_sheets(program)
+
+
+def _get_learners_from_sheets(program: str) -> list[dict]:
+    tab_map = {"academy": "Academy", "dsml": "DSML"}
     client = _get_client()
     spreadsheet = client.open_by_key(SHEET_ID)
     worksheet = spreadsheet.worksheet(tab_map[program])
-
     return worksheet.get_all_records()
+
+
+def _get_learners_from_supabase(program: str) -> list[dict]:
+    """Rows from learner_roster for one program, reconstructed to the exact dict
+    shape get_all_records() returns (the verbatim JSONB `data`). The caller
+    (get_all_learners) still stamps _program, but we also set it here so a direct
+    caller gets a complete record."""
+    from modules.supabase_client import get_client as _get_supabase_client
+
+    client = _get_supabase_client()
+    rows = (
+        client.table("learner_roster")
+        .select("data, program")
+        .eq("program", program)
+        .execute()
+        .data
+        or []
+    )
+    return [{**(r.get("data") or {}), "_program": r.get("program", program)} for r in rows]
 
 
 def get_all_learners() -> list[dict]:

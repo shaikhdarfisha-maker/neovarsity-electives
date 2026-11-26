@@ -96,6 +96,25 @@ for the one-time setup. Until that's done, this stays exactly as described
 below (read-only in-app, edited by hand in the Sheet); nothing changes
 automatically.
 
+### Supabase migration (optional, whole app)
+
+All Sheets-backed stores can move to Supabase, mirroring the Batch Master
+pattern (`is_configured()`-gated `_from_sheets`/`_from_supabase` pairs):
+
+- **Form Tracking** (read + write) — switches with `SUPABASE_URL` /
+  `SUPABASE_SERVICE_ROLE_KEY`, after `scripts/backfill_form_tracking.py` +
+  `scripts/verify_form_tracking_migration.py`.
+- **Roster + graduated-exclusion list** — maintained live by staff, so they
+  move via a scheduled **sync** (`scripts/sync_roster.py`,
+  `scripts/sync_excluded.py`, in `launchd/com.neovarsity.electives.sync.plist`)
+  and a separate `ROSTER_SOURCE=supabase` flag (default `sheets`). Verify with
+  `scripts/verify_roster_migration.py` / `verify_excluded_migration.py`. With
+  `supabase`, data is only as fresh as the last sync.
+- **Not moved:** the Google **Form responses** stay on the Forms REST API
+  (`modules/elective_output.py`) — that is where learners submit; no mirror.
+
+Rollback at any time = unset the keys (and `ROSTER_SOURCE`) → back to Sheets.
+
 Grouped layout: one batch = a **header row** carrying the key fields + Batch
 Name, followed by module rows that leave those columns blank (only the header
 row is read for resolution):
