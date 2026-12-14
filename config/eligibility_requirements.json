@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "note": "Reviewed requirements for the dual old/new module name check. csv_row is the line number in config/module_mapping.csv (header is line 1). confirmed=false means the name is not yet confirmed by the program team. Edit this file by hand and run: python3 -m modules.module_mapping_validate",
+
+  "requirements": [
+    {
+      "id": "ACAD_HLD",
+      "program": "academy",
+      "label": "High Level Design",
+      "accepted": [
+        {"name": "High Level Design", "version": "2.0", "csv_row": 38, "confirmed": true},
+        {"name": "Distributed System Design & AI-Integrated Architectures", "version": "3.0", "csv_row": 38, "confirmed": true},
+        {"name": "System Design", "version": "3.0", "csv_row": 95, "confirmed": true}
+      ],
+      "rejected": []
+    },
+    {
+      "id": "ACAD_BACKEND_CAPSTONE",
+      "program": "academy",
+      "label": "Backend Capstone (also covers Backend LLD 4)",
+      "accepted": [
+        {"name": "Backend Capstone Project", "version": "2.0", "csv_row": 23, "confirmed": true},
+        {"name": "Backend Project", "version": "2.0", "csv_row": 28, "confirmed": true},
+        {"name": "Backend LLD and Development 4", "version": "2.0", "csv_row": null, "confirmed": true, "note": "Legacy roster name. No row in the CSV. Kept on purpose."},
+        {"name": "AI-First Backend Capstone Project - Advance", "version": "3.0", "csv_row": 24, "confirmed": true}
+      ],
+      "rejected": [
+        {"name": "AI-First Backend Capstone Project - Primer", "reason": "Primer alone does not count (confirmed)"}
+      ]
+    },
+    {
+      "id": "ACAD_FULLSTACK_LLD4",
+      "program": "academy",
+      "label": "Full-stack LLD 4 (also covers Full-stack Capstone)",
+      "accepted": [
+        {"name": "Full-Stack LLD and Development 4", "version": "2.0", "csv_row": 33, "confirmed": true},
+        {"name": "Backend Product Systems, APIs and Production Engineering", "version": "3.0", "csv_row": 33, "confirmed": true},
+        {"name": "Backend Product Systems - Deep Dive", "version": "3.0", "csv_row": 34, "confirmed": true}
+      ],
+      "rejected": []
+    },
+    {
+      "id": "DSML_BASE",
+      "program": "dsml",
+      "label": "Base module",
+      "accepted": [
+        {"name": "MLOps", "version": "2.0", "csv_row": 65, "confirmed": true, "note": "Old base module. CSV rows 65 and 82 map it to MLOps & AI Deployment and ML Systems, MLOps & DataOps, but those new names are electives or other modules and do not count as the base module."},
+        {"name": "Cloud & Data Analytics on AWS", "version": "3.0", "csv_row": 58, "confirmed": true}
+      ],
+      "rejected": []
+    }
+  ],
+
+  "elective_modules_3_0": [
+      "Data Engineering",
+      "DSA Edge: Advanced Patterns & Interview Techniques",
+      "Product Management for Engineers",
+      "Advanced Analytics with Python, Pandas & AI Workflows",
+      "Statistics, Experimentation & AI for Data-Driven Decisions",
+      "Advanced Product Analytics",
+      "Mathematical Foundations for AI",
+      "Machine Learning with AI Workflows",
+      "Linux and Shell Scripting 1",
+      "Linux and Shell Scripting 2",
+      "DevOps Tools 1",
+      "DevOps Tools 2",
+      "AWS 1",
+      "Domain Analytics",
+      "AI For everyone",
+      "Supervised Machine Learning with AI",
+      "Un-supervised Machine Learning with AI",
+      "Time Series and Recommender Systems with AI Workflows",
+      "MLOps & AI Deployment",
+      "Deep Learning & Neural Networks",
+      "AI for Computer Vision",
+      "AI for Natural Language Processing",
+      "Distributed System Design & AI-Integrated Architectures"
+  ],
+
+  "aliases": [
+    {"names": ["Advance Programming Concepts", "Full-Stack LLD and Development 1"], "csv_rows": [29, 30], "confirmed": true},
+    {"names": ["Low Level Design", "Full-Stack LLD and Development 2"], "csv_rows": [26, 31], "confirmed": true},
+    {"names": ["Advance Software Engineering", "Full-Stack LLD and Development 3"], "csv_rows": [27, 32], "confirmed": true},
+    {"names": ["Advanced DSA 1", "Data Structure Algorithms 1"], "csv_rows": [15, 11], "confirmed": true},
+    {"names": ["Advanced DSA 2", "Data Structure Algorithms 2"], "csv_rows": [16, 12], "confirmed": true},
+    {"names": ["Advanced DSA 3", "Data Structure Algorithms 3"], "csv_rows": [17, 13], "confirmed": true},
+    {"names": ["Advanced DSA 4", "Data Structure Algorithms 4"], "csv_rows": [18, 14], "confirmed": true},
+    {"names": ["Spreadsheets & Dashboarding with AI Storytelling", "Excel & Dashboarding with AI Storytelling"], "csv_rows": [46], "confirmed": true, "note": "Seen in the Power BI export. The curriculum sheet uses the Excel name."}
+  ]
+}

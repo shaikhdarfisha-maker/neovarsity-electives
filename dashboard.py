@@ -357,8 +357,8 @@ review_n = int((resp_pop["action"] == SHIFT_BLOCKED).sum())
 nomove_n = max(0, resp_n - shifted_n - ready_n)
 remaining_invite = max(0, elig_n - inv_n)
 
-overview, operations, batch_master_tab = st.tabs(
-    ["📊 Overview", "🛠 Operations", "📦 Batch Master"]
+overview, operations, batch_master_tab, review_tab = st.tabs(
+    ["📊 Overview", "🛠 Operations", "📦 Batch Master", "🔎 Eligibility review"]
 )
 
 # --------------------------------------------------------------------------- #
@@ -779,3 +779,40 @@ with batch_master_tab:
                         )
                         st.success(f"Added batch '{a_name}'.")
                         st.rerun()
+
+
+# --------------------------------------------------------------------------- #
+# ELIGIBILITY REVIEW (learners the Power BI check could not decide)
+# --------------------------------------------------------------------------- #
+with review_tab:
+    from modules.eligibility_log import needs_review, read_latest_run, summarise
+
+    st.subheader("Eligibility review queue")
+    st.caption(
+        "Latest run of the Power BI eligibility check. These learners need a manual look. "
+        "Nothing here is acted on automatically."
+    )
+    _log_rows = read_latest_run()
+    if not _log_rows:
+        st.info("No eligibility log yet. Run scripts/eligibility_log_run.py --write to create one.")
+    else:
+        st.caption(
+            f"Run {_log_rows[0].get('run_id', '')} at {_log_rows[0].get('processed_at', '')}"
+        )
+        _counts = summarise(_log_rows)
+        _cols = st.columns(max(1, len(_counts)))
+        for _col, (_status, _n) in zip(_cols, sorted(_counts.items(), key=lambda kv: -kv[1])):
+            _col.metric(_status, f"{_n:,}")
+
+        _queue = pd.DataFrame(needs_review(_log_rows))
+        if _queue.empty:
+            st.success("Nobody needs review in the latest run.")
+        else:
+            _show = [c for c in ["email", "program", "curriculum_version", "reason"] if c in _queue.columns]
+            st.dataframe(_queue[_show], use_container_width=True, hide_index=True)
+            with st.expander("Evidence for one learner"):
+                _pick = st.selectbox("Learner", _queue["email"].tolist())
+                st.code(
+                    str(_queue.loc[_queue["email"] == _pick, "evidence_json"].iloc[0]),
+                    language="json",
+                )
