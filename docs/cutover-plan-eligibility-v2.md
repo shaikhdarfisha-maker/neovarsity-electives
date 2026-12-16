@@ -118,10 +118,11 @@ The new engine uses **Bucket 1/2/3**; the **live form, response parser
 - [x] Bucket labels + DSML bucket count resolved (§5) — A/B/C (1→A,2→B), 2 DSML buckets
 - [x] Policy decisions signed off (§6) — fail-closed, manual-review, A/B/C, 3-day SLA
 - [x] v1 unchanged (default); full suite green (123 passed)
-- [ ] Parallel-run: shadow vs live diff stable for N days
-- [ ] Rollback tested on a real run (flip to v1 restores old behaviour exactly)
-- [ ] Only then: flip to `v2` in production env
+- [~] Parallel-run — SKIPPED by operator decision (v1 logic deemed incorrect; v2 is trusted).
+- [x] **v2 is now the DEFAULT engine** (`ELIGIBILITY_ENGINE` default = `v2`). v1 retired.
+- [x] Rollback preserved — `ELIGIBILITY_ENGINE=v1` still restores the old engine.
 - [ ] (Separate gate) comms HOLD lifted — otherwise nothing sends either way
+- [ ] v2 needs a per-module export ≤3 days old each run, else fail-closed (hold all).
 
 ---
 

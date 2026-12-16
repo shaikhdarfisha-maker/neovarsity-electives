@@ -185,14 +185,16 @@ def get_form_personas() -> dict[str, str]:
 
 
 def build_output() -> list[dict[str, Any]]:
-    """Dispatch to the v1 (roster-flag) or v2 (Power BI dual-mapping) eligibility
-    engine based on ELIGIBILITY_ENGINE (default 'v1'). v1 is the current live
-    behaviour; v2 is the cutover path. Both return the same row shape so the daily
-    runner and dashboard are source-agnostic."""
-    engine = os.getenv("ELIGIBILITY_ENGINE", "v1").strip().lower()
-    if engine == "v2":
-        return _build_output_v2()
-    return _build_output_v1()
+    """Dispatch to the v2 (Power BI dual-mapping) or v1 (legacy roster-flag)
+    eligibility engine based on ELIGIBILITY_ENGINE (default 'v2' — v2 is now the
+    live engine; the old v1 roster-flag logic had known-incorrect results and is
+    retired). v1 is kept only as an emergency fallback: set ELIGIBILITY_ENGINE=v1
+    to roll back. Both return the same row shape so the daily runner and dashboard
+    are source-agnostic."""
+    engine = os.getenv("ELIGIBILITY_ENGINE", "v2").strip().lower()
+    if engine == "v1":
+        return _build_output_v1()
+    return _build_output_v2()
 
 
 def _build_output_v1() -> list[dict[str, Any]]:
