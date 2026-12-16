@@ -61,7 +61,7 @@ def r(name, status="completed"):
 def test_dsml_default_bucket_done_with_new_or_old_name():
     assert completed_default_modules("dsml", [r("Domain Analytics")]) == ["Domain Analytics"]
     assert completed_default_modules("dsml", [r("Neural Networks")]) == ["Deep Learning & Neural Networks"]
-    assert completed_default_modules("dsml", [r("ML : Supervised Algorithms")]) == [
+    assert completed_default_modules("dsml", [r("Supervised Machine Learning with AI")]) == [
         "Supervised Machine Learning with AI"]
 
 
@@ -99,3 +99,15 @@ def test_old_dsa_for_competitive_programming_counts_for_academy():
 def test_old_dsa_for_competitive_programming_counts_for_academy():
     assert completed_default_modules("academy", [r("DSA for Competitive Programming")]) == [
         "DSA Edge: Advanced Patterns & Interview Techniques"]
+
+
+def test_old_core_ml_modules_do_not_count_as_bucket_1():
+    core = [r("ML : Supervised Algorithms"), r("ML : Adv Supervised Algorithms"),
+            r("ML : Unsupervised and RecSys"), r("MLOps")]
+    assert completed_default_modules("dsml", core) == []
+
+
+def test_new_names_of_those_modules_do_count():
+    new = [r("Supervised Machine Learning with AI"), r("Un-supervised Machine Learning with AI"),
+           r("Time Series and Recommender Systems with AI Workflows")]
+    assert len(completed_default_modules("dsml", new)) == 3

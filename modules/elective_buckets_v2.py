@@ -101,9 +101,21 @@ def plan_for(program: str, status: str) -> BucketPlan:
 # Default bucket already done -> no form (DSML and Academy)
 # --------------------------------------------------------------------------- #
 
-# Old name "MLOps" is the DSML 2.0 BASE module, not a default-bucket elective.
-# Only the 3.0 name "MLOps & AI Deployment" counts as a Bucket 1 module.
-_NOT_BUCKET_EVIDENCE = {normalise_name("MLOps")}
+# In DSML 2.0 these old modules were CORE, not electives, so they never count as
+# Bucket 1 evidence, even though the mapping file links them to new Bucket 1 names:
+#   MLOps (the base module), ML : Supervised Algorithms,
+#   ML : Adv Supervised Algorithms, ML : Unsupervised and RecSys.
+# Only their new 3.0 names count. Old Neural Networks, Computer Vision, NLP and
+# Domain Analytics were electives and still count.
+_NOT_BUCKET_EVIDENCE = {
+    normalise_name(name)
+    for name in (
+        "MLOps",
+        "ML : Supervised Algorithms",
+        "ML : Adv Supervised Algorithms",
+        "ML : Unsupervised and RecSys",
+    )
+}
 
 
 @lru_cache(maxsize=None)
