@@ -306,3 +306,15 @@ def test_shadow_rows_flag_already_completed(registry):
     row = compare_engines([learner], records, registry)[0]
     assert row["already_completed"] is True
     assert row["default_modules_done"] == "Data Engineering"
+
+
+def test_compare_engines_reports_form_decision(registry):
+    ready = academy(email="r@x.com", hld="completed", backend_capstone="completed")
+    done = academy(email="d@x.com", hld="completed", backend_capstone="completed")
+    base = [("High Level Design", "completed"), ("Backend Project", "completed")]
+    rows = {r["email"]: r for r in compare_engines(
+        [ready, done],
+        {"r@x.com": rec(*base), "d@x.com": rec(*base, ("Data Engineering", "completed"))},
+        registry)}
+    assert rows["r@x.com"]["new_form_trigger"] == "SEND_FORM" and rows["r@x.com"]["default_bucket_done"] == 0
+    assert rows["d@x.com"]["new_form_trigger"] == "ALREADY_COMPLETED" and rows["d@x.com"]["default_bucket_done"] == 1

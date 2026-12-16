@@ -139,8 +139,8 @@ def _default_bucket_keys(program: str) -> Dict[str, str]:
 
 
 # A learner with this many (or more) COMPLETED default bucket modules gets no form.
-# DSML: 3 or more (up to 2 completed still gets the form). Academy: 1 or more.
-NO_FORM_AT_LEAST = {"dsml": 3, "academy": 1}
+# DSML: 4 or more (up to 3 completed still gets the form). Academy: 1 or more.
+NO_FORM_AT_LEAST = {"dsml": 4, "academy": 1}
 
 
 def completed_default_modules(program: str, records: Iterable) -> List[str]:
@@ -160,3 +160,20 @@ def completed_default_modules(program: str, records: Iterable) -> List[str]:
             if module:
                 done.add(module)
     return sorted(done)
+
+
+def plan_with_history(program: str, status: str, records: Iterable) -> tuple:
+    """
+    plan_for() plus the default bucket rule. Returns (plan, completed_default_modules).
+
+    An ELIGIBLE learner with enough completed default bucket modules
+    (NO_FORM_AT_LEAST) gets form_trigger "ALREADY_COMPLETED" and no buckets.
+    """
+    plan = plan_for(program, status)
+    done = completed_default_modules(program, records) if status == "ELIGIBLE" else []
+    limit = NO_FORM_AT_LEAST.get(str(program).lower(), 1)
+    if done and len(done) >= limit:
+        plan.form_trigger, plan.allowed_buckets = "ALREADY_COMPLETED", []
+        plan.reason = (f"Completed {len(done)} default bucket modules "
+                       f"(no form at {limit} or more).")
+    return plan, done

@@ -272,6 +272,7 @@ def compare_engines(
     Returns one row per learner: email, program, old status, new status, whether
     they differ, and both reasons. Read-only. Nothing is written or sent.
     """
+    from modules.elective_buckets_v2 import plan_with_history
     from modules.elective_engine import check_eligibility
 
     registry = registry or load_registry()
@@ -281,11 +282,7 @@ def compare_engines(
         old = check_eligibility(learner)
         decision = check_eligibility_v2(learner, records_by_email.get(email), registry)
         new = decision.result
-        from modules.elective_buckets_v2 import completed_default_modules
-        done = (
-            completed_default_modules(new.program, records_by_email.get(email))
-            if new.status == "ELIGIBLE" else []
-        )
+        plan, done = plan_with_history(new.program, new.status, records_by_email.get(email))
         rows.append({
             "email": email,
             "program": new.program or old.program,
@@ -294,8 +291,10 @@ def compare_engines(
             "new_curriculum": decision.evidence.get("curriculum", {}).get("version", ""),
             "roster_electives": decision.evidence.get("electives", {}).get("roster_value", ""),
             "powerbi_electives": decision.evidence.get("electives", {}).get("count", ""),
-            "already_completed": bool(done),
+            "already_completed": plan.form_trigger == "ALREADY_COMPLETED",
             "default_modules_done": "; ".join(done),
+            "default_bucket_done": len(done),
+            "new_form_trigger": plan.form_trigger,
             "differs": old.status != new.status,
             "old_reason": old.reason,
             "new_reason": new.reason,

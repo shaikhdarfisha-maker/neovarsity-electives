@@ -58,6 +58,11 @@ def main() -> int:
         print(f"  {old:20} -> {new:20} {count}")
     curricula = Counter(r["new_curriculum"] for r in rows)
     print("Curriculum reading: " + ", ".join(f"{k or 'n/a'} {v}" for k, v in curricula.most_common()))
+    triggers = Counter((r["program"], r["new_form_trigger"]) for r in rows)
+    print("New form decision by program (SEND_FORM = would be invited, "
+          "ALREADY_COMPLETED = default bucket done):")
+    for (program, trigger), count in sorted(triggers.items()):
+        print(f"  {program or 'n/a':10} {trigger:18} {count}")
     print(f"Written: {OUT}")
     return 0
 

@@ -179,8 +179,8 @@ def test_log_carries_form_trigger_and_buckets(registry):
     assert json.loads(rows["ready@x.com"]["evidence_json"])["buckets"]["default"] == "1"
 
 
-def test_dsml_form_is_sent_up_to_two_default_modules_and_skipped_at_three(registry):
-    ids = ["one", "two", "three", "none", "base"]
+def test_dsml_form_is_sent_up_to_three_default_modules_and_skipped_at_four(registry):
+    ids = ["one", "two", "three", "four", "none", "base"]
     learners = [learner(f"{i}@x.com", program="dsml") for i in ids]
     base = ("MLOps", "completed")
     records = {
@@ -189,15 +189,17 @@ def test_dsml_form_is_sent_up_to_two_default_modules_and_skipped_at_three(regist
         "two@x.com": rec(base, ("Computer Vision", "completed"), ("Domain Analytics", "completed")),
         "three@x.com": rec(base, ("Computer Vision", "completed"), ("Domain Analytics", "completed"),
                            ("Neural Networks", "completed")),
+        "four@x.com": rec(base, ("Computer Vision", "completed"), ("Domain Analytics", "completed"),
+                          ("Neural Networks", "completed"), ("Natural Language Processing", "completed")),
         "base@x.com": rec(base, ("MLOps", "completed")),
     }
     rows = {x["email"]: x for x in log.build_log_rows(
         learners, records, registry, run_id="r", processed_at=NOW, require_curriculum=False)}
-    for i in ("none", "one", "two", "base"):
+    for i in ("none", "one", "two", "three", "base"):
         assert rows[f"{i}@x.com"]["form_trigger"] == "SEND_FORM", i
-    assert rows["three@x.com"]["form_trigger"] == "ALREADY_COMPLETED"
-    assert rows["three@x.com"]["allowed_buckets"] == ""
-    assert len(json.loads(rows["three@x.com"]["evidence_json"])["default_bucket_completed"]) == 3
+    assert rows["four@x.com"]["form_trigger"] == "ALREADY_COMPLETED"
+    assert rows["four@x.com"]["allowed_buckets"] == ""
+    assert len(json.loads(rows["four@x.com"]["evidence_json"])["default_bucket_completed"]) == 4
     # the old base module alone never counts toward the three
     assert "default_bucket_completed" not in json.loads(rows["base@x.com"]["evidence_json"])
 
