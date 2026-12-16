@@ -185,6 +185,17 @@ def get_form_personas() -> dict[str, str]:
 
 
 def build_output() -> list[dict[str, Any]]:
+    """Dispatch to the v1 (roster-flag) or v2 (Power BI dual-mapping) eligibility
+    engine based on ELIGIBILITY_ENGINE (default 'v1'). v1 is the current live
+    behaviour; v2 is the cutover path. Both return the same row shape so the daily
+    runner and dashboard are source-agnostic."""
+    engine = os.getenv("ELIGIBILITY_ENGINE", "v1").strip().lower()
+    if engine == "v2":
+        return _build_output_v2()
+    return _build_output_v1()
+
+
+def _build_output_v1() -> list[dict[str, Any]]:
     rows = get_all_learners()
     form_responses = _get_form_responses()
     excluded = get_excluded_emails()
@@ -283,6 +294,133 @@ def build_output() -> list[dict[str, Any]]:
                 f"({row['default_bucket']}) per Power BI — no invite needed."
             )
 
+        output.append(row)
+
+    return output
+
+
+# --------------------------------------------------------------------------- #
+# v2 engine: Power BI dual-module-mapping (cutover path, off by default)
+# --------------------------------------------------------------------------- #
+
+# New engine buckets are numbered 1/2/3; the live form, parser and Batch Master
+# use A/B/C. Per the cutover decision we keep A/B/C and map 1->A, 2->B, 3->C.
+_V2_BUCKET_LABEL = {"1": "A", "2": "B", "3": "C"}
+
+# Max age (days) of the per-module export before it's treated as missing.
+_V2_EXPORT_MAX_AGE_DAYS = 3
+
+
+def _v2_form_status(new_status: str, form_trigger: str) -> str:
+    """Translate the v2 engine's status + form trigger into a production
+    form_status the daily runner understands (it only invites FORM_REQUIRED)."""
+    if new_status == "ELIGIBLE":
+        return "FORM_REQUIRED" if form_trigger == "SEND_FORM" else "ALREADY_COMPLETED"
+    return {
+        "COMPLETED_ELECTIVES": "ALREADY_COMPLETED",
+        "IN_ELECTIVE_BATCH": "EXCLUDED",
+        "NEEDS_REVIEW": "NEEDS_REVIEW",
+        "NOT_READY": "NOT_ELIGIBLE",
+    }.get(new_status, "NOT_ELIGIBLE")
+
+
+def _build_output_v2() -> list[dict[str, Any]]:
+    import datetime as _dt
+
+    from modules.elective_eligibility_v2 import check_eligibility_v2, load_module_records
+    from modules.elective_buckets_v2 import plan_with_history
+    from modules.module_mapping import load_registry
+    from modules.powerbi_completion import export_date, find_latest_export
+
+    rows = get_all_learners()
+    form_responses = _get_form_responses()
+    excluded = get_excluded_emails()
+    registry = load_registry()
+
+    # Export SLA / fail-closed: need a per-module export no older than N days.
+    path = find_latest_export()
+    held_reason = None
+    records_by_email: dict = {}
+    if not path:
+        held_reason = "No Power BI per-module export found — invites held (fail-closed)."
+    else:
+        age_days = (_dt.datetime.now() - export_date(path)).days
+        if age_days > _V2_EXPORT_MAX_AGE_DAYS:
+            held_reason = (
+                f"Power BI export is {age_days} days old (> {_V2_EXPORT_MAX_AGE_DAYS}) "
+                "— invites held (fail-closed)."
+            )
+        else:
+            records_by_email = load_module_records(path)
+    if held_reason:
+        # Loud alert so a stale/missing export can't silently stop the pipeline.
+        print(f"ELIGIBILITY v2 FAIL-CLOSED: {held_reason}")
+
+    output = []
+    for learner in rows:
+        # program / track / flavor labels come from the same helpers as v1, so
+        # downstream batch resolution and dashboard filters are unaffected.
+        labels = check_eligibility(learner)
+        email_l = (learner.get("email") or "").strip().lower()
+
+        row = {
+            "email": learner.get("email"),
+            "user_id": learner.get("user_id"),
+            "mentee_id": learner.get("mentee_id"),
+            "program": labels.program,
+            "track": labels.track,
+            "current_batch": learner.get("current_batch"),
+            "eligibility_status": labels.status,
+            "eligibility_reason": labels.reason,
+            "available_buckets": None,
+            "default_bucket": None,
+            "selected_bucket": None,
+            "selected_bucket_raw": None,
+            "academy_flavor": (
+                classify_academy_flavor(learner) if labels.program == "academy" else None
+            ),
+            "form_status": "NOT_ELIGIBLE",
+            "form_reason": None,
+        }
+
+        response = form_responses.get(email_l)
+        if response:
+            row["selected_bucket"] = get_selected_bucket(
+                response, program=labels.program, track=labels.track,
+            )
+            row["selected_bucket_raw"] = get_selected_bucket_raw(
+                response, program=labels.program, track=labels.track,
+            )
+
+        # Graduated / policy / excluded — never invited, same as v1 (first gate).
+        if email_l in excluded:
+            row["form_status"] = "EXCLUDED"
+            row["form_reason"] = "Graduated or policy learner — excluded from elective form."
+            output.append(row)
+            continue
+
+        # Fail-closed: no usable export -> hold everyone for manual review, never invite.
+        if held_reason:
+            row["form_status"] = "NEEDS_REVIEW"
+            row["form_reason"] = held_reason
+            output.append(row)
+            continue
+
+        decision = check_eligibility_v2(learner, records_by_email.get(email_l), registry)
+        new = decision.result
+        plan, _done = plan_with_history(new.program, new.status, records_by_email.get(email_l))
+
+        row["eligibility_status"] = new.status
+        row["eligibility_reason"] = new.reason
+        row["form_status"] = _v2_form_status(new.status, plan.form_trigger)
+        row["form_reason"] = plan.reason or new.reason
+        row["available_buckets"] = [
+            _V2_BUCKET_LABEL.get(b, b) for b in (plan.allowed_buckets or [])
+        ]
+        row["default_bucket"] = (
+            _V2_BUCKET_LABEL.get(plan.default_bucket, plan.default_bucket)
+            if plan.default_bucket else None
+        )
         output.append(row)
 
     return output
