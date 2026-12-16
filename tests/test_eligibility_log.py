@@ -179,21 +179,27 @@ def test_log_carries_form_trigger_and_buckets(registry):
     assert json.loads(rows["ready@x.com"]["evidence_json"])["buckets"]["default"] == "1"
 
 
-def test_dsml_learner_who_finished_default_bucket_gets_no_form(registry):
-    learners = [learner("d@x.com", program="dsml"), learner("e@x.com", program="dsml")]
+def test_dsml_form_is_sent_up_to_two_default_modules_and_skipped_at_three(registry):
+    ids = ["one", "two", "three", "none", "base"]
+    learners = [learner(f"{i}@x.com", program="dsml") for i in ids]
+    base = ("MLOps", "completed")
     records = {
-        "d@x.com": rec(("MLOps", "completed"), ("Computer Vision", "completed")),
-        "e@x.com": rec(("MLOps", "completed")),
+        "none@x.com": rec(base),
+        "one@x.com": rec(base, ("Computer Vision", "completed")),
+        "two@x.com": rec(base, ("Computer Vision", "completed"), ("Domain Analytics", "completed")),
+        "three@x.com": rec(base, ("Computer Vision", "completed"), ("Domain Analytics", "completed"),
+                           ("Neural Networks", "completed")),
+        "base@x.com": rec(base, ("MLOps", "completed")),
     }
     rows = {x["email"]: x for x in log.build_log_rows(
         learners, records, registry, run_id="r", processed_at=NOW, require_curriculum=False)}
-    assert rows["d@x.com"]["status"] == "ELIGIBLE"
-    assert rows["d@x.com"]["form_trigger"] == "ALREADY_COMPLETED"
-    assert rows["d@x.com"]["allowed_buckets"] == ""
-    assert json.loads(rows["d@x.com"]["evidence_json"])["default_bucket_completed"] == [
-        "AI for Computer Vision"]
-    # the base module alone must not trigger it
-    assert rows["e@x.com"]["form_trigger"] == "SEND_FORM"
+    for i in ("none", "one", "two", "base"):
+        assert rows[f"{i}@x.com"]["form_trigger"] == "SEND_FORM", i
+    assert rows["three@x.com"]["form_trigger"] == "ALREADY_COMPLETED"
+    assert rows["three@x.com"]["allowed_buckets"] == ""
+    assert len(json.loads(rows["three@x.com"]["evidence_json"])["default_bucket_completed"]) == 3
+    # the old base module alone never counts toward the three
+    assert "default_bucket_completed" not in json.loads(rows["base@x.com"]["evidence_json"])
 
 
 def test_academy_learner_with_default_bucket_done_gets_no_form(registry):

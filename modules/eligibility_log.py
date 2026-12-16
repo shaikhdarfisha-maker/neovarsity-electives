@@ -29,7 +29,7 @@ from datetime import datetime
 from typing import Dict, Iterable, List, Optional
 
 from modules.elective_eligibility_v2 import ModuleRecord, check_eligibility_v2
-from modules.elective_buckets_v2 import completed_default_modules, plan_for
+from modules.elective_buckets_v2 import NO_FORM_AT_LEAST, completed_default_modules, plan_for
 from modules.module_mapping import Registry, load_registry
 
 ELIGIBILITY_LOG_TAB = os.getenv("ELIGIBILITY_LOG_TAB", "Eligibility Log")
@@ -89,9 +89,12 @@ def build_log_rows(
             if result.status == "ELIGIBLE" else []
         )
         if done:
-            plan.form_trigger, plan.allowed_buckets = "ALREADY_COMPLETED", []
-            plan.reason = "Completed a default bucket module, no form needed."
             decision.evidence["default_bucket_completed"] = done
+        limit = NO_FORM_AT_LEAST.get(str(result.program).lower(), 1)
+        if done and len(done) >= limit:
+            plan.form_trigger, plan.allowed_buckets = "ALREADY_COMPLETED", []
+            plan.reason = (f"Completed {len(done)} default bucket modules "
+                           f"(no form at {limit} or more).")
         decision.evidence["buckets"] = {
             "allowed": plan.allowed_buckets, "default": plan.default_bucket, "note": plan.reason,
         }

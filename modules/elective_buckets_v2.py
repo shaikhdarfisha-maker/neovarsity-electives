@@ -138,6 +138,11 @@ def _default_bucket_keys(program: str) -> Dict[str, str]:
     return keys
 
 
+# A learner with this many (or more) COMPLETED default bucket modules gets no form.
+# DSML: 3 or more (up to 2 completed still gets the form). Academy: 1 or more.
+NO_FORM_AT_LEAST = {"dsml": 3, "academy": 1}
+
+
 def completed_default_modules(program: str, records: Iterable) -> List[str]:
     """
     Default (Bucket 1) modules the learner has COMPLETED, old or new name.
