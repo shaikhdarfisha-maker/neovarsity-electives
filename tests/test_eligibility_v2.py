@@ -297,3 +297,12 @@ def test_core_modules_and_distributed_system_design_are_not_electives(registry):
 def test_not_started_electives_are_not_counted(registry):
     records = rec(*BASE, ("Data Engineering", "others"), ("AWS 1", "not started"))
     assert v2(academy(), records, registry).evidence["electives"]["count"] == 0
+
+
+def test_shadow_rows_flag_already_completed(registry):
+    from modules.elective_eligibility_v2 import compare_engines
+    learner = academy(email="z@x.com", hld="completed", backend_capstone="completed")
+    records = {"z@x.com": rec(*BASE, ("Data Engineering", "completed"))}
+    row = compare_engines([learner], records, registry)[0]
+    assert row["already_completed"] is True
+    assert row["default_modules_done"] == "Data Engineering"

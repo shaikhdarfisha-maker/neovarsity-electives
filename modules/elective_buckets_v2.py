@@ -15,7 +15,10 @@ live form, the form parser and Batch Master still use it.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List, Optional
+from functools import lru_cache
+from typing import Dict, Iterable, List, Optional, Set
+
+from modules.module_mapping import load_mapping, normalise_name
 
 DEFAULT_BUCKET = "1"
 
@@ -92,3 +95,63 @@ def plan_for(program: str, status: str) -> BucketPlan:
         return BucketPlan([], None, "NO_FORM", f"No buckets configured for program {program!r}.")
     return BucketPlan(buckets, DEFAULT_BUCKET, "SEND_FORM",
                       f"Eligible. Buckets {', '.join(buckets)}, default {DEFAULT_BUCKET}.")
+
+
+# --------------------------------------------------------------------------- #
+# Default bucket already done -> no form (DSML and Academy)
+# --------------------------------------------------------------------------- #
+
+# Old name "MLOps" is the DSML 2.0 BASE module, not a default-bucket elective.
+# Only the 3.0 name "MLOps & AI Deployment" counts as a Bucket 1 module.
+_NOT_BUCKET_EVIDENCE = {normalise_name("MLOps")}
+
+
+@lru_cache(maxsize=None)
+def _default_bucket_keys(program: str) -> Dict[str, str]:
+    """name key -> canonical bucket module name, old and new spellings."""
+    keys: Dict[str, str] = {}
+    modules = BUCKETS.get(program, {}).get(DEFAULT_BUCKET, [])
+    for module in modules:
+        keys[normalise_name(module)] = module
+    for row in load_mapping():
+        new_key = normalise_name(row.new_name)
+        old_key = normalise_name(row.old_name)
+        for module in modules:
+            if normalise_name(module) == new_key and old_key:
+                keys[old_key] = module
+    # old Academy default bucket B: "DSA for Competitive Programming" is the old DSA Edge
+    if program == "academy":
+        keys[normalise_name("DSA for Competitive Programming")] = (
+            "DSA Edge: Advanced Patterns & Interview Techniques")
+    # old Academy bucket B name of DSA Edge (confirmed by the team)
+    if program == "academy":
+        keys[normalise_name("DSA for Competitive Programming")] = (
+            "DSA Edge: Advanced Patterns & Interview Techniques")
+    # old default bucket A of DSML beginners
+    if program == "dsml":
+        for old, new in (("Neural Networks", "Deep Learning & Neural Networks"),
+                         ("Computer Vision", "AI for Computer Vision"),
+                         ("Natural Language Processing", "AI for Natural Language Processing")):
+            keys[normalise_name(old)] = new
+    for key in _NOT_BUCKET_EVIDENCE:
+        keys.pop(key, None)
+    return keys
+
+
+def completed_default_modules(program: str, records: Iterable) -> List[str]:
+    """
+    Default (Bucket 1) modules the learner has COMPLETED, old or new name.
+    A learner with at least one needs no form. In progress ("locked") does not count.
+    DSML and Academy.
+    """
+    program = str(program).lower()
+    if program not in BUCKETS:
+        return []
+    keys = _default_bucket_keys(program)
+    done: Set[str] = set()
+    for record in records or []:
+        if str(record.status).strip().lower() == "completed":
+            module = keys.get(normalise_name(record.name))
+            if module:
+                done.add(module)
+    return sorted(done)

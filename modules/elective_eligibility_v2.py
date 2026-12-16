@@ -281,6 +281,11 @@ def compare_engines(
         old = check_eligibility(learner)
         decision = check_eligibility_v2(learner, records_by_email.get(email), registry)
         new = decision.result
+        from modules.elective_buckets_v2 import completed_default_modules
+        done = (
+            completed_default_modules(new.program, records_by_email.get(email))
+            if new.status == "ELIGIBLE" else []
+        )
         rows.append({
             "email": email,
             "program": new.program or old.program,
@@ -289,6 +294,8 @@ def compare_engines(
             "new_curriculum": decision.evidence.get("curriculum", {}).get("version", ""),
             "roster_electives": decision.evidence.get("electives", {}).get("roster_value", ""),
             "powerbi_electives": decision.evidence.get("electives", {}).get("count", ""),
+            "already_completed": bool(done),
+            "default_modules_done": "; ".join(done),
             "differs": old.status != new.status,
             "old_reason": old.reason,
             "new_reason": new.reason,

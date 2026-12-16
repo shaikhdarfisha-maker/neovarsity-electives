@@ -177,3 +177,32 @@ def test_log_carries_form_trigger_and_buckets(registry):
     assert rows["late@x.com"]["form_trigger"] == "NO_FORM"
     assert rows["late@x.com"]["allowed_buckets"] == ""
     assert json.loads(rows["ready@x.com"]["evidence_json"])["buckets"]["default"] == "1"
+
+
+def test_dsml_learner_who_finished_default_bucket_gets_no_form(registry):
+    learners = [learner("d@x.com", program="dsml"), learner("e@x.com", program="dsml")]
+    records = {
+        "d@x.com": rec(("MLOps", "completed"), ("Computer Vision", "completed")),
+        "e@x.com": rec(("MLOps", "completed")),
+    }
+    rows = {x["email"]: x for x in log.build_log_rows(
+        learners, records, registry, run_id="r", processed_at=NOW, require_curriculum=False)}
+    assert rows["d@x.com"]["status"] == "ELIGIBLE"
+    assert rows["d@x.com"]["form_trigger"] == "ALREADY_COMPLETED"
+    assert rows["d@x.com"]["allowed_buckets"] == ""
+    assert json.loads(rows["d@x.com"]["evidence_json"])["default_bucket_completed"] == [
+        "AI for Computer Vision"]
+    # the base module alone must not trigger it
+    assert rows["e@x.com"]["form_trigger"] == "SEND_FORM"
+
+
+def test_academy_learner_with_default_bucket_done_gets_no_form(registry):
+    base = [("High Level Design", "completed"), ("Backend Project", "completed")]
+    learners = [learner("a@x.com"), learner("b@x.com")]
+    records = {"a@x.com": rec(*base, ("Data Engineering", "completed")), "b@x.com": rec(*base)}
+    rows = {x["email"]: x for x in log.build_log_rows(
+        learners, records, registry, run_id="r", processed_at=NOW, require_curriculum=False)}
+    assert rows["a@x.com"]["status"] == "ELIGIBLE"
+    assert rows["a@x.com"]["form_trigger"] == "ALREADY_COMPLETED"
+    assert rows["a@x.com"]["allowed_buckets"] == ""
+    assert rows["b@x.com"]["form_trigger"] == "SEND_FORM"

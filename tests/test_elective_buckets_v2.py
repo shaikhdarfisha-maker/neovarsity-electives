@@ -48,3 +48,54 @@ def test_bucket_modules_are_in_the_3_0_elective_list():
 def test_bucket_modules_lookup():
     assert "Data Engineering" in bucket_modules("academy", "1")
     assert bucket_modules("dsml", "3") == []
+
+
+from modules.elective_buckets_v2 import completed_default_modules
+from modules.elective_eligibility_v2 import ModuleRecord
+
+
+def r(name, status="completed"):
+    return ModuleRecord(name, status)
+
+
+def test_dsml_default_bucket_done_with_new_or_old_name():
+    assert completed_default_modules("dsml", [r("Domain Analytics")]) == ["Domain Analytics"]
+    assert completed_default_modules("dsml", [r("Neural Networks")]) == ["Deep Learning & Neural Networks"]
+    assert completed_default_modules("dsml", [r("ML : Supervised Algorithms")]) == [
+        "Supervised Machine Learning with AI"]
+
+
+def test_in_progress_does_not_count():
+    assert completed_default_modules("dsml", [r("Neural Networks", "locked")]) == []
+
+
+def test_old_mlops_base_module_is_not_a_default_bucket_module():
+    assert completed_default_modules("dsml", [r("MLOps")]) == []
+    assert completed_default_modules("dsml", [r("MLOps & AI Deployment")]) == ["MLOps & AI Deployment"]
+
+
+def test_academy_default_bucket_done_with_new_or_old_name():
+    assert completed_default_modules("academy", [r("Data Engineering")]) == ["Data Engineering"]
+    assert completed_default_modules("academy", [r("DSA 4.2")]) == [
+        "DSA Edge: Advanced Patterns & Interview Techniques"]
+    assert completed_default_modules("academy", [r("Product Management for Software Engineers")]) == [
+        "Product Management for Engineers"]
+
+
+def test_academy_other_buckets_and_in_progress_do_not_count():
+    assert completed_default_modules("academy", [r("AWS 1"), r("Advanced Product Analytics")]) == []
+    assert completed_default_modules("academy", [r("Data Engineering", "locked")]) == []
+
+
+def test_unknown_program_is_not_affected():
+    assert completed_default_modules("aiml", [r("Data Engineering")]) == []
+
+
+def test_old_dsa_for_competitive_programming_counts_for_academy():
+    assert completed_default_modules("academy", [r("DSA for Competitive Programming")]) == [
+        "DSA Edge: Advanced Patterns & Interview Techniques"]
+
+
+def test_old_dsa_for_competitive_programming_counts_for_academy():
+    assert completed_default_modules("academy", [r("DSA for Competitive Programming")]) == [
+        "DSA Edge: Advanced Patterns & Interview Techniques"]
