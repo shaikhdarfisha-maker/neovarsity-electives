@@ -1,5 +1,6 @@
 import Sidebar from "@/components/Sidebar";
 import { createClient } from "@/lib/supabase/server";
+import { getLatestRunMeta } from "@/lib/data/overview";
 
 // Authenticated shell. Middleware guarantees a session before we get here;
 // we still read the user to show their email and (later) the review count.
@@ -13,8 +14,9 @@ export default async function AppLayout({
     data: { user },
   } = await supabase.auth.getUser();
 
-  // reviewCount is wired to eligibility_log in Phase 2/4; mocked to 0 for now.
-  const reviewCount = 0;
+  // Review badge = learners needing a manual look in the latest recorded run.
+  const latestRun = await getLatestRunMeta();
+  const reviewCount = latestRun?.needs_review ?? 0;
 
   return (
     <div className="lg:flex">
