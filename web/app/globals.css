@@ -1,0 +1,55 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background-color: #f4f5f7;
+  color: #101114;
+  font-size: 13.5px;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Shared surface primitives used across screens. */
+@layer components {
+  .card {
+    @apply rounded-card border border-border bg-surface p-[17px];
+  }
+  .section-heading {
+    @apply text-section text-ink;
+  }
+  .stat-value {
+    @apply text-stat text-ink;
+  }
+  .label {
+    @apply text-[12px] font-medium text-secondary;
+  }
+  .th {
+    @apply text-th font-semibold uppercase text-muted bg-thead text-left px-3 py-2;
+  }
+  .td {
+    @apply text-body text-ink px-3 py-2 border-t border-border;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-md border border-border
+           bg-surface px-3 py-2 text-[13px] font-medium text-ink
+           hover:bg-canvas disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  .btn-primary {
+    @apply border-accent bg-accent text-white hover:bg-accent/90;
+  }
+  .input {
+    @apply mt-0.5 w-full rounded-md border border-border bg-surface px-2.5 py-1.5
+           text-[13px] text-ink placeholder:text-muted
+           focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent;
+  }
+}

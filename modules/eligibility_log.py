@@ -34,6 +34,7 @@ from modules.module_mapping import Registry, load_registry
 
 ELIGIBILITY_LOG_TAB = os.getenv("ELIGIBILITY_LOG_TAB", "Eligibility Log")
 SUPABASE_TABLE = "eligibility_log"
+RUNS_SUPABASE_TABLE = "eligibility_runs"
 
 LOG_COLUMNS = [
     "run_id",
@@ -220,6 +221,80 @@ def _append_to_supabase(rows: List[dict]) -> dict:
     for start in range(0, len(payload), 500):
         client.table(SUPABASE_TABLE).insert(payload[start:start + 500]).execute()
     return {"backend": "supabase", "written": len(rows)}
+
+
+# --------------------------------------------------------------------------- #
+# Run-level metadata (one row per run) — Supabase only.
+#
+# Consumed by the web admin UI (web/) for its "engine + export-age" strip and
+# run-history view, so the browser never has to run Python. The per-learner log
+# above keeps its Google Sheets fallback; this convenience table does not — when
+# Supabase is not configured, record_run() is a no-op and returns backend "none".
+# --------------------------------------------------------------------------- #
+
+def record_run(
+    run_id: str,
+    processed_at: str,
+    engine: str,
+    counts: Dict[str, int],
+    export_file: Optional[str] = None,
+    export_at: Optional[str] = None,
+) -> dict:
+    """
+    Record (upsert) one run's metadata in Supabase. Idempotent on run_id, so
+    re-recording the same run just overwrites it (unlike append_rows, which
+    refuses a duplicate run). No-op when Supabase is not configured.
+
+    Never raises: run metadata is a convenience for the web UI, so a failure
+    here must not fail the daily job that already wrote the per-learner log.
+    Returns {"backend", "run_id"}.
+    """
+    try:
+        from modules.supabase_client import is_configured as _supabase_configured
+
+        if not _supabase_configured():
+            return {"backend": "none", "run_id": run_id}
+
+        from modules.supabase_client import get_client
+
+        payload = {
+            "run_id": run_id,
+            "processed_at": processed_at,
+            "engine": engine,
+            "export_file": export_file or "",
+            "export_at": export_at or "",
+            "total": sum(counts.values()),
+            "needs_review": int(counts.get("NEEDS_REVIEW", 0)),
+            "status_counts": json.dumps(counts, sort_keys=True, ensure_ascii=False),
+        }
+        get_client().table(RUNS_SUPABASE_TABLE).upsert(
+            payload, on_conflict="run_id"
+        ).execute()
+        return {"backend": "supabase", "run_id": run_id}
+    except Exception:  # noqa: BLE001
+        return {"backend": "error", "run_id": run_id}
+
+
+def read_latest_run_meta() -> Optional[dict]:
+    """
+    The most recent run's metadata row, or None if there is none / Supabase is
+    not configured. Never raises: the UI must keep working before the first run.
+    """
+    try:
+        from modules.supabase_client import is_configured as _supabase_configured
+
+        if not _supabase_configured():
+            return None
+
+        from modules.supabase_client import get_client
+
+        rows = (
+            get_client().table(RUNS_SUPABASE_TABLE).select("*")
+            .order("processed_at", desc=True).limit(1).execute().data
+        )
+        return rows[0] if rows else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 # --------------------------------------------------------------------------- #

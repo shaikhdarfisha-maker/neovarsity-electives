@@ -28,6 +28,7 @@ from modules.eligibility_log import (  # noqa: E402
     append_rows,
     build_log_rows,
     needs_review,
+    record_run,
     summarise,
     write_csv,
 )
@@ -90,6 +91,21 @@ def main() -> int:
         print(f"Refused: {exc}")
         return 1
     print(f"Appended {result['written']} rows to {result['backend']}.")
+
+    # Record run-level metadata (engine + export age) for the web UI. Supabase
+    # only; a no-op/failure here never affects the per-learner log just written.
+    meta = record_run(
+        run_id=rows[0]["run_id"],
+        processed_at=rows[0]["processed_at"],
+        engine=os.getenv("ELIGIBILITY_ENGINE", "v2").strip().lower(),
+        counts=summarise(rows),
+        export_file=os.path.basename(path),
+        export_at=export_date(path).strftime("%Y-%m-%d %H:%M:%S"),
+    )
+    if meta["backend"] == "supabase":
+        print(f"Recorded run metadata for {meta['run_id']}.")
+    elif meta["backend"] == "error":
+        print("Note: could not record run metadata (per-learner log is unaffected).")
     return 0
 
 
