@@ -1,10 +1,22 @@
-import { PageHeader, PhasePlaceholder } from "@/components/PageHeader";
+import { PageHeader } from "@/components/PageHeader";
+import BatchManager from "@/components/batch/BatchManager";
+import { getBatches, isConfigured } from "@/lib/data/batches";
 
-export default function BatchesPage() {
+export const dynamic = "force-dynamic";
+
+export default async function BatchesPage() {
+  const [batches, configured] = await Promise.all([
+    getBatches(),
+    Promise.resolve(isConfigured()),
+  ]);
+
   return (
     <>
-      <PageHeader title="Batch Master" subtitle="Live batches by program, intake and bucket (A, B, C)." />
-      <PhasePlaceholder phase={5} note="Batches table, intake filters, an add form, edit, and the one-active-batch-per-live-bucket validation banner." />
+      <PageHeader
+        title="Batch Master"
+        subtitle="Add or edit batches here instead of the Sheet. Every save runs the same validator the daily job uses."
+      />
+      <BatchManager batches={batches} configured={configured} />
     </>
   );
 }

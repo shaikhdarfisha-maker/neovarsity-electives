@@ -47,4 +47,9 @@ body {
   .btn-primary {
     @apply border-accent bg-accent text-white hover:bg-accent/90;
   }
+  .input {
+    @apply mt-0.5 w-full rounded-md border border-border bg-surface px-2.5 py-1.5
+           text-[13px] text-ink placeholder:text-muted
+           focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent;
+  }
 }
