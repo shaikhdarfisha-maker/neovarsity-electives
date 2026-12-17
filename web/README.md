@@ -55,12 +55,16 @@ npm run dev                  # http://localhost:3000
   long-running work — anything slow stays in the Python job.
 
 ## Build phases
-1. **(this phase)** Scaffold, auth, sidebar, empty screens, env, README
-2. Overview with real data + engine/export-age strip
-3. Operations + TO SHIFT CSV export
-4. Eligibility review + evidence panel
-5. Batch Master with add/edit/validation
-6. RLS review + deployment checklist
+1. ✅ Scaffold, auth, sidebar, empty screens, env, README
+2. ✅ Overview with real data + engine/export-age strip
+3. ✅ Operations + TO SHIFT CSV export
+4. ✅ Eligibility review + evidence panel
+5. ✅ Batch Master with add/edit/validation (validator ported from the daily job)
+6. ✅ RLS + deployment checklist — see [`DEPLOY.md`](./DEPLOY.md) and
+   [`../supabase/rls.sql`](../supabase/rls.sql)
+
+Follow-up (not in the original 6): a full Form Tracking screen (the Overview
+already shows the summary).
 
 ## Project layout
 ```
