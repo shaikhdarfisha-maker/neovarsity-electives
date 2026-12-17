@@ -63,8 +63,8 @@ npm run dev                  # http://localhost:3000
 6. ✅ RLS + deployment checklist — see [`DEPLOY.md`](./DEPLOY.md) and
    [`../supabase/rls.sql`](../supabase/rls.sql)
 
-Follow-up (not in the original 6): a full Form Tracking screen (the Overview
-already shows the summary).
+Follow-ups (not in the original 6, now also done): the Form Tracking screen and
+Run history (reads the `eligibility_runs` table). All sidebar screens are live.
 
 ## Project layout
 ```
