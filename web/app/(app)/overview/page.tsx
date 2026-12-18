@@ -14,10 +14,11 @@ const PROGRAM_LABELS: Record<string, string> = {
 export default async function OverviewPage() {
   const {
     run,
-    eligible,
     eligibleTotal,
-    notReceived,
-    notReceivedTotal,
+    formNeeded,
+    formNeededTotal,
+    noFormNeeded,
+    noFormNeededTotal,
     statusCounts,
     tracking,
   } = await getOverviewData();
@@ -47,10 +48,10 @@ export default async function OverviewPage() {
           ) : null}
 
           <section>
-            <h2 className="section-heading mb-2">✅ Eligible to get the form</h2>
+            <h2 className="section-heading mb-2">📨 Form needed</h2>
             <StatGrid>
-              <StatCard label="Total eligible" value={eligibleTotal} />
-              {eligible.map((r) => (
+              <StatCard label="Total" value={formNeededTotal} />
+              {formNeeded.map((r) => (
                 <StatCard
                   key={r.program}
                   label={PROGRAM_LABELS[r.program] ?? r.program}
@@ -59,31 +60,24 @@ export default async function OverviewPage() {
               ))}
             </StatGrid>
             <p className="mt-1.5 text-[12px] text-muted">
-              Learners the latest run marks eligible for the elective form.
+              Eligible learners who still need the form sent. (Of {eligibleTotal.toLocaleString()} eligible.)
             </p>
           </section>
 
           <section>
-            <h2 className="section-heading mb-2">📨 Not received yet</h2>
-            {eligibleTotal > 0 && notReceivedTotal === 0 ? (
-              <div className="card text-body text-secondary">
-                Everyone eligible has already been sent the form. 🎉
-              </div>
-            ) : (
-              <StatGrid>
-                <StatCard label="Total yet to receive" value={notReceivedTotal} />
-                {notReceived.map((r) => (
-                  <StatCard
-                    key={r.program}
-                    label={PROGRAM_LABELS[r.program] ?? r.program}
-                    value={r.count}
-                  />
-                ))}
-              </StatGrid>
-            )}
+            <h2 className="section-heading mb-2">✅ No form needed</h2>
+            <StatGrid>
+              <StatCard label="Total" value={noFormNeededTotal} />
+              {noFormNeeded.map((r) => (
+                <StatCard
+                  key={r.program}
+                  label={PROGRAM_LABELS[r.program] ?? r.program}
+                  value={r.count}
+                />
+              ))}
+            </StatGrid>
             <p className="mt-1.5 text-[12px] text-muted">
-              Eligible learners who haven&apos;t been sent the form yet (no form-sent
-              date in Form Tracking).
+              Eligible, but already sent a form or marked done/no-change by the team.
             </p>
           </section>
 

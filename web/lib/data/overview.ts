@@ -29,12 +29,14 @@ export type ProgramCount = { program: string; count: number };
 
 export type OverviewData = {
   run: RunMeta | null;
-  // Eligible to get the form (status ELIGIBLE in the latest run).
-  eligible: ProgramCount[];
   eligibleTotal: number;
-  // Of those, who hasn't been sent the form yet (no form_sent_date).
-  notReceived: ProgramCount[];
-  notReceivedTotal: number;
+  // Of the eligible, who still needs the form sent (not sent AND not marked
+  // done/no-form in Form Tracking).
+  formNeeded: ProgramCount[];
+  formNeededTotal: number;
+  // Eligible but already sent a form, or marked done/no_change by the operators.
+  noFormNeeded: ProgramCount[];
+  noFormNeededTotal: number;
   statusCounts: { status: string; count: number }[];
   tracking: { tracked: number; open: number; remindedOnce: number };
 };
@@ -99,10 +101,11 @@ function normaliseRun(row: any): RunMeta {
 export async function getOverviewData(): Promise<OverviewData> {
   const empty: OverviewData = {
     run: null,
-    eligible: [],
     eligibleTotal: 0,
-    notReceived: [],
-    notReceivedTotal: 0,
+    formNeeded: [],
+    formNeededTotal: 0,
+    noFormNeeded: [],
+    noFormNeededTotal: 0,
     statusCounts: [],
     tracking: { tracked: 0, open: 0, remindedOnce: 0 },
   };
@@ -111,7 +114,6 @@ export async function getOverviewData(): Promise<OverviewData> {
     const supabase = await createClient();
     const run = await getLatestRunMeta();
 
-    // Form Tracking summary + the set of already-invited emails (form sent).
     const tracking = await fetchAll<{
       email: string;
       status: string | null;
@@ -126,22 +128,27 @@ export async function getOverviewData(): Promise<OverviewData> {
       supabase,
     );
 
-    const invited = new Set<string>();
+    // A learner needs NO (further) form if the operators have closed them out
+    // (a terminal status like no_change / closed / shifted — e.g. "already
+    // completed the default electives") OR they've already been sent one.
+    const noForm = new Set<string>(); // emails already handled
     let open = 0;
     let remindedOnce = 0;
     for (const t of tracking) {
-      if (nonEmpty(t.form_sent_date)) invited.add(norm(t.email));
+      const email = norm(t.email);
+      const terminal = TERMINAL_STATUSES.has((t.status ?? "").trim().toLowerCase());
+      if (terminal || nonEmpty(t.form_sent_date)) noForm.add(email);
       if ((t.status ?? "").toLowerCase() === "open") open += 1;
       if (remindedAtLeastOnce(t.reminder_count, t.last_reminder_date)) remindedOnce += 1;
     }
 
-    // Latest run's ELIGIBLE learners (= should get the form), split by program:
-    //   eligible     = everyone eligible
-    //   notReceived  = eligible who haven't been sent the form yet (no form_sent_date)
-    const eligibleByProgram = new Map<string, number>();
-    const notReceivedByProgram = new Map<string, number>();
+    // Split the latest run's ELIGIBLE learners into "form needed" (still to send)
+    // vs "no form needed" (already handled), by program.
+    const formNeededByProgram = new Map<string, number>();
+    const noFormByProgram = new Map<string, number>();
     let eligibleTotal = 0;
-    let notReceivedTotal = 0;
+    let formNeededTotal = 0;
+    let noFormNeededTotal = 0;
     if (run?.run_id) {
       const eligibleRows = await fetchAll<{ email: string; program: string | null }>(
         (c) =>
@@ -154,11 +161,13 @@ export async function getOverviewData(): Promise<OverviewData> {
       );
       for (const row of eligibleRows) {
         const program = (row.program || "unknown").toLowerCase();
-        eligibleByProgram.set(program, (eligibleByProgram.get(program) ?? 0) + 1);
         eligibleTotal += 1;
-        if (!invited.has(norm(row.email))) {
-          notReceivedByProgram.set(program, (notReceivedByProgram.get(program) ?? 0) + 1);
-          notReceivedTotal += 1;
+        if (noForm.has(norm(row.email))) {
+          noFormByProgram.set(program, (noFormByProgram.get(program) ?? 0) + 1);
+          noFormNeededTotal += 1;
+        } else {
+          formNeededByProgram.set(program, (formNeededByProgram.get(program) ?? 0) + 1);
+          formNeededTotal += 1;
         }
       }
     }
@@ -175,10 +184,11 @@ export async function getOverviewData(): Promise<OverviewData> {
 
     return {
       run,
-      eligible: toSorted(eligibleByProgram),
       eligibleTotal,
-      notReceived: toSorted(notReceivedByProgram),
-      notReceivedTotal,
+      formNeeded: toSorted(formNeededByProgram),
+      formNeededTotal,
+      noFormNeeded: toSorted(noFormByProgram),
+      noFormNeededTotal,
       statusCounts,
       tracking: { tracked: tracking.length, open, remindedOnce },
     };
@@ -186,6 +196,17 @@ export async function getOverviewData(): Promise<OverviewData> {
     return empty;
   }
 }
+
+// Form Tracking statuses that mean "done — no form to send" (mirrors the Python
+// scheduler's TERMINAL_STATUSES). no_change = operator marked already-complete.
+const TERMINAL_STATUSES = new Set([
+  "done",
+  "closed",
+  "complete",
+  "completed",
+  "shifted",
+  "no_change",
+]);
 
 function norm(email: string): string {
   return (email ?? "").trim().toLowerCase();
