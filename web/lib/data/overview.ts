@@ -183,11 +183,15 @@ export async function getOverviewData(): Promise<OverviewData> {
     let formNeededTotal = 0;
     let noFormNeededTotal = 0;
     if (run?.run_id) {
-      const eligibleRows = await fetchAll<{ email: string; program: string | null }>(
+      const eligibleRows = await fetchAll<{
+        email: string;
+        program: string | null;
+        form_trigger: string | null;
+      }>(
         (c) =>
           c
             .from("eligibility_log")
-            .select("email, program")
+            .select("email, program, form_trigger")
             .eq("run_id", run.run_id)
             .eq("status", "ELIGIBLE"),
         supabase,
@@ -195,7 +199,12 @@ export async function getOverviewData(): Promise<OverviewData> {
       for (const row of eligibleRows) {
         const program = (row.program || "unknown").toLowerCase();
         eligibleTotal += 1;
-        if (noForm.has(norm(row.email))) {
+        // No form if the engine already decided so (ALREADY_COMPLETED — the
+        // curriculum-aware default-bucket rule), or the learner was already sent
+        // one / closed out in Form Tracking.
+        const engineNoForm =
+          (row.form_trigger ?? "").trim().toUpperCase() === "ALREADY_COMPLETED";
+        if (engineNoForm || noForm.has(norm(row.email))) {
           noFormByProgram.set(program, (noFormByProgram.get(program) ?? 0) + 1);
           noFormNeededTotal += 1;
         } else {
