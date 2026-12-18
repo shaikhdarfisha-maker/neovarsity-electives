@@ -60,8 +60,16 @@ def test_no_modules_is_undetermined(ide):
     assert ide.identify([]).version == UNDETERMINED
 
 
-def test_mixed_evidence_is_undetermined(ide):
+def test_mixed_with_enough_3_0_reads_as_3_0_migration(ide):
+    # Both curricula present, but >= 2 3.0-only modules -> learner migrated to 3.0;
+    # the 2.0-only modules are residue. (Eligibility still needs the 3.0 base.)
     reading = ide.identify(done(OLD[0], OLD[1], NEW[0], NEW[1]))
+    assert reading.version == V3_0 and "migration" in reading.reason
+
+
+def test_mixed_with_one_new_is_undetermined(ide):
+    # Only one 3.0-only module alongside 2.0 ones is too weak to call it 3.0.
+    reading = ide.identify(done(OLD[0], OLD[1], NEW[0]))
     assert reading.version == UNDETERMINED and "Both curricula appear" in reading.reason
 
 

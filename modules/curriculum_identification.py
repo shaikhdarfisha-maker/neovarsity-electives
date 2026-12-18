@@ -19,9 +19,12 @@ Evidence rules (from the design doc):
   * Several names for one module count once. Rows of the CSV that share a name
     are one logical module (for example the two new names that replace HLD), and
     alias spellings are joined to it.
-  * 2.0 needs at least N 2.0-only modules and no 3.0-only module. 3.0 is the
-    reverse. Anything else is UNDETERMINED. N is 2: one shared module is never
-    enough on its own.
+  * 2.0 needs at least N 2.0-only modules and no 3.0-only module. 3.0 needs at
+    least N 3.0-only modules; because migration only goes forward (2.0 -> 3.0),
+    3.0-only modules outweigh any leftover 2.0-only ones, so a learner with >= N
+    3.0-only modules reads 3.0 even if 2.0-only modules are also present (the old
+    ones are migration residue). Everything else is UNDETERMINED. N is 2: one
+    version-only module is never enough on its own.
 """
 
 from __future__ import annotations
@@ -226,9 +229,21 @@ class CurriculumIdentifier:
         elif n_new >= n and n_old == 0:
             reading.version = V3_0
             reading.reason = f"{n_new} modules exist only in 3.0 and none only in 2.0."
+        elif n_new >= n:
+            # Both curricula appear, but there is solid 3.0 evidence. Curriculum
+            # migration only goes forward (2.0 -> 3.0), so the 2.0-only modules are
+            # residue from before the switch — classify as 3.0. Eligibility still
+            # separately requires the 3.0 base module to be completed, so a learner
+            # here who hasn't finished the base just reads NOT_READY, not eligible.
+            reading.version = V3_0
+            reading.reason = (
+                f"Both curricula appear ({n_old} 2.0-only, {n_new} 3.0-only); "
+                f">= {n} 3.0-only modules means the learner has moved to 3.0 (migration)."
+            )
         elif n_old and n_new:
             reading.reason = (
-                f"Both curricula appear: {n_old} 2.0-only and {n_new} 3.0-only modules."
+                f"Both curricula appear: {n_old} 2.0-only and {n_new} 3.0-only modules "
+                f"(only {n_new} 3.0-only; need {n} to call it 3.0)."
             )
         elif n_old or n_new:
             reading.reason = (
