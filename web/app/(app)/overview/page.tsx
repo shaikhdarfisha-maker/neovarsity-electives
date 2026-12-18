@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { PageHeader } from "@/components/PageHeader";
 import { StatCard, StatGrid } from "@/components/Stat";
+import Funnel from "@/components/Funnel";
 import { getOverviewData } from "@/lib/data/overview";
 
 // Always read fresh from Supabase; never serve a stale cached render.
@@ -19,6 +20,7 @@ export default async function OverviewPage() {
     formNeededTotal,
     noFormNeeded,
     noFormNeededTotal,
+    funnel,
     statusCounts,
     tracking,
   } = await getOverviewData();
@@ -48,36 +50,22 @@ export default async function OverviewPage() {
           ) : null}
 
           <section>
-            <h2 className="section-heading mb-2">📨 Form needed</h2>
-            <StatGrid>
-              <StatCard label="Total" value={formNeededTotal} />
-              {formNeeded.map((r) => (
-                <StatCard
-                  key={r.program}
-                  label={PROGRAM_LABELS[r.program] ?? r.program}
-                  value={r.count}
-                />
-              ))}
-            </StatGrid>
-            <p className="mt-1.5 text-[12px] text-muted">
-              Eligible learners who still need the form sent. (Of {eligibleTotal.toLocaleString()} eligible.)
-            </p>
-          </section>
-
-          <section>
-            <h2 className="section-heading mb-2">✅ No form needed</h2>
-            <StatGrid>
-              <StatCard label="Total" value={noFormNeededTotal} />
-              {noFormNeeded.map((r) => (
-                <StatCard
-                  key={r.program}
-                  label={PROGRAM_LABELS[r.program] ?? r.program}
-                  value={r.count}
-                />
-              ))}
-            </StatGrid>
-            <p className="mt-1.5 text-[12px] text-muted">
-              Eligible, but already sent a form or marked done/no-change by the team.
+            <h2 className="section-heading mb-2">📨 Form funnel</h2>
+            <Funnel data={funnel} />
+            <p className="mt-2 text-[12px] text-muted">
+              Form needed by program:{" "}
+              {formNeeded.length
+                ? formNeeded
+                    .map((r) => `${PROGRAM_LABELS[r.program] ?? r.program} ${r.count.toLocaleString()}`)
+                    .join(" · ")
+                : "—"}
+              . Of {eligibleTotal.toLocaleString()} eligible,{" "}
+              {noFormNeededTotal.toLocaleString()} need no form (already sent or marked
+              done/no-change){noFormNeeded.length ? ": " : ""}
+              {noFormNeeded
+                .map((r) => `${PROGRAM_LABELS[r.program] ?? r.program} ${r.count.toLocaleString()}`)
+                .join(" · ")}
+              . “Shifted” is a running total until the daily job accrues live dates.
             </p>
           </section>
 

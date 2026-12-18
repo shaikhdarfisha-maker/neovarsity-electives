@@ -37,6 +37,15 @@ export type OverviewData = {
   // Eligible but already sent a form, or marked done/no_change by the operators.
   noFormNeeded: ProgramCount[];
   noFormNeededTotal: number;
+  // Operational funnel from Form Tracking status.
+  funnel: {
+    formNeeded: number; // still to send (= formNeededTotal)
+    sent: number; // has a form_sent_date
+    responded: number; // replied (responded / pending_shift / shifted / completed)
+    choseDefault: number; // replied, default bucket, no move needed
+    needsMove: number; // replied, different bucket, awaiting manual move (pending_shift)
+    shifted: number; // already moved
+  };
   statusCounts: { status: string; count: number }[];
   tracking: { tracked: number; open: number; remindedOnce: number };
 };
@@ -106,6 +115,7 @@ export async function getOverviewData(): Promise<OverviewData> {
     formNeededTotal: 0,
     noFormNeeded: [],
     noFormNeededTotal: 0,
+    funnel: { formNeeded: 0, sent: 0, responded: 0, choseDefault: 0, needsMove: 0, shifted: 0 },
     statusCounts: [],
     tracking: { tracked: 0, open: 0, remindedOnce: 0 },
   };
@@ -134,11 +144,16 @@ export async function getOverviewData(): Promise<OverviewData> {
     const noForm = new Set<string>(); // emails already handled
     let open = 0;
     let remindedOnce = 0;
+    let sent = 0;
+    const byStatus: Record<string, number> = {};
     for (const t of tracking) {
       const email = norm(t.email);
-      const terminal = TERMINAL_STATUSES.has((t.status ?? "").trim().toLowerCase());
+      const st = (t.status ?? "").trim().toLowerCase();
+      byStatus[st] = (byStatus[st] ?? 0) + 1;
+      if (nonEmpty(t.form_sent_date)) sent += 1;
+      const terminal = TERMINAL_STATUSES.has(st);
       if (terminal || nonEmpty(t.form_sent_date)) noForm.add(email);
-      if ((t.status ?? "").toLowerCase() === "open") open += 1;
+      if (st === "open") open += 1;
       if (remindedAtLeastOnce(t.reminder_count, t.last_reminder_date)) remindedOnce += 1;
     }
 
@@ -182,6 +197,16 @@ export async function getOverviewData(): Promise<OverviewData> {
           .sort((a, b) => b.count - a.count)
       : [];
 
+    const s = (k: string) => byStatus[k] ?? 0;
+    const funnel = {
+      formNeeded: formNeededTotal,
+      sent,
+      responded: s("responded") + s("pending_shift") + s("shifted") + s("completed"),
+      choseDefault: s("responded") + s("completed"),
+      needsMove: s("pending_shift"),
+      shifted: s("shifted"),
+    };
+
     return {
       run,
       eligibleTotal,
@@ -189,6 +214,7 @@ export async function getOverviewData(): Promise<OverviewData> {
       formNeededTotal,
       noFormNeeded: toSorted(noFormByProgram),
       noFormNeededTotal,
+      funnel,
       statusCounts,
       tracking: { tracked: tracking.length, open, remindedOnce },
     };
