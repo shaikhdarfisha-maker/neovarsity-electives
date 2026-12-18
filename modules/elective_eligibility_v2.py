@@ -192,11 +192,23 @@ def check_eligibility_v2(
     reading = (identifier or default_identifier()).identify(records)
     evidence: dict = {"requirements": {}, "curriculum": reading.as_evidence()}
 
-    if require_curriculum and reading.version == UNDETERMINED:
+    # A learner whose curriculum (2.0/3.0) can't be read only needs a human if
+    # they are OTHERWISE eligible — the curriculum decides their buckets. If they
+    # are NOT_READY on their core modules anyway, the curriculum is irrelevant, so
+    # don't clog the review queue. So the check is applied at the ELIGIBLE outcome
+    # (via eligible()), not up front.
+    curriculum_unknown = require_curriculum and reading.version == UNDETERMINED
+
+    def eligible() -> Decision:
+        if curriculum_unknown:
+            return Decision(
+                _result(learner, program, "NEEDS_REVIEW",
+                        "Eligible on core modules, but the curriculum (2.0 or 3.0) is "
+                        "unreadable. " + reading.reason),
+                evidence,
+            )
         return Decision(
-            _result(learner, program, "NEEDS_REVIEW",
-                    "Unable to read module order, so the curriculum (2.0 or 3.0) is unknown. "
-                    + reading.reason),
+            _result(learner, program, "ELIGIBLE", "Required core modules are completed."),
             evidence,
         )
 
@@ -209,10 +221,7 @@ def check_eligibility_v2(
     if program == "dsml":
         base = state(DSML_BASE)
         if base["status"] == "completed":
-            return Decision(
-                _result(learner, program, "ELIGIBLE", "Required core modules are completed."),
-                evidence,
-            )
+            return eligible()
         detail = (
             "base module is still in progress"
             if base["status"] == "in_progress"
@@ -257,10 +266,7 @@ def check_eligibility_v2(
             evidence,
         )
 
-    return Decision(
-        _result(learner, program, "ELIGIBLE", "Required core modules are completed."),
-        evidence,
-    )
+    return eligible()
 
 
 # --------------------------------------------------------------------------- #

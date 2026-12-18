@@ -164,8 +164,9 @@ def test_unreadable_curriculum_goes_to_review_by_default(registry):
     learners = [learner("ready@x.com")]
     records = {"ready@x.com": rec(("High Level Design", "completed"), ("Backend Project", "completed"))}
     rows = log.build_log_rows(learners, records, registry, run_id="r", processed_at=NOW)
+    # Eligible on core modules but curriculum unreadable -> still needs a human.
     assert rows[0]["status"] == "NEEDS_REVIEW"
-    assert "Unable to read module order" in rows[0]["reason"]
+    assert "Eligible on core modules" in rows[0]["reason"]
     off = log.build_log_rows(learners, records, registry, run_id="r", processed_at=NOW,
                              require_curriculum=False)
     assert off[0]["status"] == "ELIGIBLE"

@@ -144,7 +144,16 @@ def test_undetermined_goes_to_review_when_required(registry):
     records = done("High Level Design", "Backend Project")
     decision = check_eligibility_v2(LEARNER, records, registry, require_curriculum=True)
     assert decision.result.status == "NEEDS_REVIEW"
-    assert "Unable to read module order" in decision.result.reason
+    assert "Eligible on core modules" in decision.result.reason
+
+
+def test_not_ready_with_unknown_curriculum_stays_not_ready(registry):
+    # Core modules incomplete (HLD only, no capstone/qualifier) -> the curriculum
+    # is irrelevant, so an unreadable curriculum must NOT send them to review.
+    records = done("High Level Design")
+    decision = check_eligibility_v2(LEARNER, records, registry, require_curriculum=True)
+    assert decision.evidence["curriculum"]["version"] == UNDETERMINED
+    assert decision.result.status == "NOT_READY"
 
 
 def test_required_curriculum_passes_when_clear(registry):
