@@ -62,6 +62,15 @@ def batch_year(batch: object) -> Optional[int]:
     m = re.search(_BATCH_MONTH + r"\s*([0-9]{2})", str(batch or "").lower())
     return 2000 + int(m.group(1)) if m else None
 
+
+# Having any Classical ML module in the history disqualifies a learner from the
+# elective form (operator decision 2026-12-18).
+_CLASSICAL_ML_KEYS = {normalise_name("Classical ML 1"), normalise_name("Classical ML 2")}
+
+
+def _has_classical_ml(records: Iterable) -> bool:
+    return any(normalise_name(r.name) in _CLASSICAL_ML_KEYS for r in (records or []))
+
 COMPLETED = "completed"
 LOCKED = "locked"
 
@@ -210,6 +219,14 @@ def check_eligibility_v2(
         return Decision(_result(
             learner, program, "NOT_ENROLLED",
             "Not in the Power BI export (no module activity yet / not started).",
+        ))
+
+    # Learners who have a Classical ML module are not offered the elective form
+    # (operator decision 2026-12-18).
+    if _has_classical_ml(records):
+        return Decision(_result(
+            learner, program, "HAS_CLASSICAL_ML",
+            "Has a Classical ML module — not offered the elective form.",
         ))
 
     reading = (identifier or default_identifier()).identify(records)

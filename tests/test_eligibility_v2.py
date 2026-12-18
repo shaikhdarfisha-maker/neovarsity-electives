@@ -204,6 +204,14 @@ def test_old_batch_is_too_old_for_electives(registry):
     assert v2(academy(current_batch="Academy Mar23 Beginner"), [], registry).result.status != "BATCH_TOO_OLD"
 
 
+def test_classical_ml_learner_gets_no_form(registry):
+    # Any Classical ML module disqualifies, even an otherwise-eligible learner.
+    with_cml = rec(("MLOps", "completed"), ("Classical ML 1", "completed"))
+    assert v2(dsml(), with_cml, registry).result.status == "HAS_CLASSICAL_ML"
+    # the same learner without it is eligible
+    assert v2(dsml(), rec(("MLOps", "completed")), registry).result.status == "ELIGIBLE"
+
+
 def test_nv_batch_is_checked_before_the_export(registry):
     learner = academy(current_batch="Nv academy Dec25 elective bucket C")
     assert v2(learner, None, registry).result.status == "IN_ELECTIVE_BATCH"
