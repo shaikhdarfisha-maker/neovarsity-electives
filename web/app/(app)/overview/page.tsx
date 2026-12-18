@@ -12,8 +12,15 @@ const PROGRAM_LABELS: Record<string, string> = {
 };
 
 export default async function OverviewPage() {
-  const { run, rollout, rolloutTotal, statusCounts, tracking } =
-    await getOverviewData();
+  const {
+    run,
+    eligible,
+    eligibleTotal,
+    notReceived,
+    notReceivedTotal,
+    statusCounts,
+    tracking,
+  } = await getOverviewData();
 
   return (
     <>
@@ -40,16 +47,32 @@ export default async function OverviewPage() {
           ) : null}
 
           <section>
-            <h2 className="section-heading mb-2">🚀 Eligible to roll out the form</h2>
-            {rolloutTotal === 0 ? (
+            <h2 className="section-heading mb-2">✅ Eligible to get the form</h2>
+            <StatGrid>
+              <StatCard label="Total eligible" value={eligibleTotal} />
+              {eligible.map((r) => (
+                <StatCard
+                  key={r.program}
+                  label={PROGRAM_LABELS[r.program] ?? r.program}
+                  value={r.count}
+                />
+              ))}
+            </StatGrid>
+            <p className="mt-1.5 text-[12px] text-muted">
+              Learners the latest run marks eligible for the elective form.
+            </p>
+          </section>
+
+          <section>
+            <h2 className="section-heading mb-2">📨 Not received yet</h2>
+            {eligibleTotal > 0 && notReceivedTotal === 0 ? (
               <div className="card text-body text-secondary">
-                Nobody is waiting — every eligible learner in the latest run has
-                already been sent the form.
+                Everyone eligible has already been sent the form. 🎉
               </div>
             ) : (
               <StatGrid>
-                <StatCard label="Total to invite" value={rolloutTotal} />
-                {rollout.map((r) => (
+                <StatCard label="Total yet to receive" value={notReceivedTotal} />
+                {notReceived.map((r) => (
                   <StatCard
                     key={r.program}
                     label={PROGRAM_LABELS[r.program] ?? r.program}
@@ -59,8 +82,8 @@ export default async function OverviewPage() {
               </StatGrid>
             )}
             <p className="mt-1.5 text-[12px] text-muted">
-              Eligible in the latest run and not yet sent the form. Already
-              excludes graduated, policy, and already-completed learners.
+              Eligible learners who haven&apos;t been sent the form yet (no form-sent
+              date in Form Tracking).
             </p>
           </section>
 

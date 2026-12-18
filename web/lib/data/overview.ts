@@ -25,10 +25,16 @@ export type RunMeta = {
   status_counts: Record<string, number>;
 };
 
+export type ProgramCount = { program: string; count: number };
+
 export type OverviewData = {
   run: RunMeta | null;
-  rollout: { program: string; count: number }[];
-  rolloutTotal: number;
+  // Eligible to get the form (status ELIGIBLE in the latest run).
+  eligible: ProgramCount[];
+  eligibleTotal: number;
+  // Of those, who hasn't been sent the form yet (no form_sent_date).
+  notReceived: ProgramCount[];
+  notReceivedTotal: number;
   statusCounts: { status: string; count: number }[];
   tracking: { tracked: number; open: number; remindedOnce: number };
 };
@@ -93,8 +99,10 @@ function normaliseRun(row: any): RunMeta {
 export async function getOverviewData(): Promise<OverviewData> {
   const empty: OverviewData = {
     run: null,
-    rollout: [],
-    rolloutTotal: 0,
+    eligible: [],
+    eligibleTotal: 0,
+    notReceived: [],
+    notReceivedTotal: 0,
     statusCounts: [],
     tracking: { tracked: 0, open: 0, remindedOnce: 0 },
   };
@@ -127,12 +135,15 @@ export async function getOverviewData(): Promise<OverviewData> {
       if (remindedAtLeastOnce(t.reminder_count, t.last_reminder_date)) remindedOnce += 1;
     }
 
-    // Program-wise "eligible to roll out": latest run's ELIGIBLE learners who
-    // have NOT already been sent the form. Snapshot of the last run.
-    let rollout: { program: string; count: number }[] = [];
-    let rolloutTotal = 0;
+    // Latest run's ELIGIBLE learners (= should get the form), split by program:
+    //   eligible     = everyone eligible
+    //   notReceived  = eligible who haven't been sent the form yet (no form_sent_date)
+    const eligibleByProgram = new Map<string, number>();
+    const notReceivedByProgram = new Map<string, number>();
+    let eligibleTotal = 0;
+    let notReceivedTotal = 0;
     if (run?.run_id) {
-      const eligible = await fetchAll<{ email: string; program: string | null }>(
+      const eligibleRows = await fetchAll<{ email: string; program: string | null }>(
         (c) =>
           c
             .from("eligibility_log")
@@ -141,17 +152,20 @@ export async function getOverviewData(): Promise<OverviewData> {
             .eq("status", "ELIGIBLE"),
         supabase,
       );
-      const byProgram = new Map<string, number>();
-      for (const row of eligible) {
-        if (invited.has(norm(row.email))) continue;
+      for (const row of eligibleRows) {
         const program = (row.program || "unknown").toLowerCase();
-        byProgram.set(program, (byProgram.get(program) ?? 0) + 1);
-        rolloutTotal += 1;
+        eligibleByProgram.set(program, (eligibleByProgram.get(program) ?? 0) + 1);
+        eligibleTotal += 1;
+        if (!invited.has(norm(row.email))) {
+          notReceivedByProgram.set(program, (notReceivedByProgram.get(program) ?? 0) + 1);
+          notReceivedTotal += 1;
+        }
       }
-      rollout = [...byProgram.entries()]
+    }
+    const toSorted = (m: Map<string, number>): ProgramCount[] =>
+      [...m.entries()]
         .map(([program, count]) => ({ program, count }))
         .sort((a, b) => b.count - a.count);
-    }
 
     const statusCounts = run
       ? Object.entries(run.status_counts)
@@ -161,8 +175,10 @@ export async function getOverviewData(): Promise<OverviewData> {
 
     return {
       run,
-      rollout,
-      rolloutTotal,
+      eligible: toSorted(eligibleByProgram),
+      eligibleTotal,
+      notReceived: toSorted(notReceivedByProgram),
+      notReceivedTotal,
       statusCounts,
       tracking: { tracked: tracking.length, open, remindedOnce },
     };
