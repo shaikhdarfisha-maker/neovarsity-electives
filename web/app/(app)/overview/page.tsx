@@ -22,7 +22,7 @@ export default async function OverviewPage() {
     noFormNeededTotal,
     funnel,
     statusCounts,
-    tracking,
+    reminders,
   } = await getOverviewData();
 
   return (
@@ -79,19 +79,28 @@ export default async function OverviewPage() {
           </section>
 
           <section>
-            <h2 className="section-heading mb-2">Form tracking</h2>
+            <h2 className="section-heading mb-2">⏰ Reminders</h2>
             <StatGrid>
-              <StatCard label="Learners tracked" value={tracking.tracked} />
               <StatCard
-                label="Open"
-                value={tracking.open}
-                help="Still inside the invite / reminder window"
+                label="Awaiting response (in window)"
+                value={reminders.awaitingInWindow}
+                help="Form sent, no reply yet, still inside the 7-day window"
               />
               <StatCard
-                label="Reminded at least once"
-                value={tracking.remindedOnce}
+                label="Reminder sent"
+                value={reminders.reminded}
+                help="Got the day-5 reminder"
+              />
+              <StatCard
+                label="Closed — no response"
+                value={reminders.closedNoResponse}
+                help="Window passed with no reply; kept default elective"
               />
             </StatGrid>
+            <p className="mt-1.5 text-[12px] text-muted">
+              Cadence: form on the 1st → one reminder on the 5th → closes end of the
+              7th. Awaiting/closing populate once a fresh batch goes out.
+            </p>
           </section>
 
           <EngineStrip run={run} />

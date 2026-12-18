@@ -48,7 +48,15 @@ export type OverviewData = {
   };
   statusCounts: { status: string; count: number }[];
   tracking: { tracked: number; open: number; remindedOnce: number };
+  // Reminder pipeline (cadence: 1 reminder on day 5, close end of day 7).
+  reminders: {
+    awaitingInWindow: number; // sent, no response, still inside the 7-day window
+    reminded: number; // got the reminder (reminder_count >= 1)
+    closedNoResponse: number; // window elapsed, no response, kept default
+  };
 };
+
+const WINDOW_DAYS = 7;
 
 type SupabaseClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -118,6 +126,7 @@ export async function getOverviewData(): Promise<OverviewData> {
     funnel: { formNeeded: 0, sent: 0, responded: 0, choseDefault: 0, needsMove: 0, shifted: 0 },
     statusCounts: [],
     tracking: { tracked: 0, open: 0, remindedOnce: 0 },
+    reminders: { awaitingInWindow: 0, reminded: 0, closedNoResponse: 0 },
   };
 
   try {
@@ -145,16 +154,25 @@ export async function getOverviewData(): Promise<OverviewData> {
     let open = 0;
     let remindedOnce = 0;
     let sent = 0;
+    let awaitingInWindow = 0;
+    let closedNoResponse = 0;
     const byStatus: Record<string, number> = {};
     for (const t of tracking) {
       const email = norm(t.email);
       const st = (t.status ?? "").trim().toLowerCase();
       byStatus[st] = (byStatus[st] ?? 0) + 1;
-      if (nonEmpty(t.form_sent_date)) sent += 1;
+      const hasSent = nonEmpty(t.form_sent_date);
+      if (hasSent) sent += 1;
       const terminal = TERMINAL_STATUSES.has(st);
-      if (terminal || nonEmpty(t.form_sent_date)) noForm.add(email);
+      if (terminal || hasSent) noForm.add(email);
       if (st === "open") open += 1;
       if (remindedAtLeastOnce(t.reminder_count, t.last_reminder_date)) remindedOnce += 1;
+      if (st === "closed") closedNoResponse += 1;
+      // Awaiting = sent, still "open" (no response), inside the 7-day window.
+      if (hasSent && st === "open") {
+        const day = daysSince(t.form_sent_date);
+        if (day !== null && day >= 0 && day < WINDOW_DAYS) awaitingInWindow += 1;
+      }
     }
 
     // Split the latest run's ELIGIBLE learners into "form needed" (still to send)
@@ -217,10 +235,20 @@ export async function getOverviewData(): Promise<OverviewData> {
       funnel,
       statusCounts,
       tracking: { tracked: tracking.length, open, remindedOnce },
+      reminders: { awaitingInWindow, reminded: remindedOnce, closedNoResponse },
     };
   } catch {
     return empty;
   }
+}
+
+/** Whole days between a "YYYY-MM-DD…" date string and today, or null. */
+function daysSince(dateStr: string | null | undefined): number | null {
+  if (!dateStr) return null;
+  const d = new Date(String(dateStr).trim().slice(0, 10));
+  const ms = d.getTime();
+  if (!Number.isFinite(ms)) return null;
+  return Math.floor((Date.now() - ms) / 86400000);
 }
 
 // Form Tracking statuses that mean "done — no form to send" (mirrors the Python
