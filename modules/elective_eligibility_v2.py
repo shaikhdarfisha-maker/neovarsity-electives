@@ -282,7 +282,10 @@ def compare_engines(
         old = check_eligibility(learner)
         decision = check_eligibility_v2(learner, records_by_email.get(email), registry)
         new = decision.result
-        plan, done = plan_with_history(new.program, new.status, records_by_email.get(email))
+        _cv = decision.evidence.get("curriculum", {}).get("version", "")
+        plan, done = plan_with_history(
+            new.program, new.status, records_by_email.get(email), _cv
+        )
         rows.append({
             "email": email,
             "program": new.program or old.program,

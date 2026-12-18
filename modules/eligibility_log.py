@@ -84,7 +84,9 @@ def build_log_rows(
         )
         result = decision.result
         curriculum = decision.evidence.get("curriculum", {}).get("version", "")
-        plan, done = plan_with_history(result.program, result.status, records_by_email.get(email))
+        plan, done = plan_with_history(
+            result.program, result.status, records_by_email.get(email), curriculum
+        )
         if done:
             decision.evidence["default_bucket_completed"] = done
         decision.evidence["buckets"] = {

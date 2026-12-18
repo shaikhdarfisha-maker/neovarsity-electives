@@ -410,7 +410,10 @@ def _build_output_v2() -> list[dict[str, Any]]:
 
         decision = check_eligibility_v2(learner, records_by_email.get(email_l), registry)
         new = decision.result
-        plan, _done = plan_with_history(new.program, new.status, records_by_email.get(email_l))
+        _cv = decision.evidence.get("curriculum", {}).get("version", "")
+        plan, _done = plan_with_history(
+            new.program, new.status, records_by_email.get(email_l), _cv
+        )
 
         row["eligibility_status"] = new.status
         row["eligibility_reason"] = new.reason

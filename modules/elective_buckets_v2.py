@@ -150,9 +150,23 @@ def _default_bucket_keys(program: str) -> Dict[str, str]:
     return keys
 
 
-# A learner with this many (or more) COMPLETED default bucket modules gets no form.
-# DSML: 4 or more (up to 3 completed still gets the form). Academy: 1 or more.
-NO_FORM_AT_LEAST = {"dsml": 4, "academy": 1}
+# A learner with this many (or more) COMPLETED default bucket modules gets no
+# form. Academy: 1 or more. DSML depends on the curriculum version (operator
+# decision 2026-12-18): 2.0 default bucket counts as done at 1 module, 3.0 at 3.
+NO_FORM_AT_LEAST = {"academy": 1}
+NO_FORM_AT_LEAST_DSML = {"2.0": 1, "3.0": 3}
+# Unknown/blank DSML curriculum: fall back to the 2.0 rule (the live cohort).
+_DSML_DEFAULT_LIMIT = 1
+
+
+def no_form_limit(program: str, curriculum_version: str = "") -> int:
+    """How many completed default-bucket modules mean 'no form' for this learner."""
+    program = str(program).lower()
+    if program == "dsml":
+        return NO_FORM_AT_LEAST_DSML.get(
+            str(curriculum_version or "").strip(), _DSML_DEFAULT_LIMIT
+        )
+    return NO_FORM_AT_LEAST.get(program, 1)
 
 
 def completed_default_modules(program: str, records: Iterable) -> List[str]:
@@ -174,16 +188,19 @@ def completed_default_modules(program: str, records: Iterable) -> List[str]:
     return sorted(done)
 
 
-def plan_with_history(program: str, status: str, records: Iterable) -> tuple:
+def plan_with_history(
+    program: str, status: str, records: Iterable, curriculum_version: str = ""
+) -> tuple:
     """
     plan_for() plus the default bucket rule. Returns (plan, completed_default_modules).
 
     An ELIGIBLE learner with enough completed default bucket modules
-    (NO_FORM_AT_LEAST) gets form_trigger "ALREADY_COMPLETED" and no buckets.
+    (no_form_limit — DSML threshold depends on curriculum_version) gets
+    form_trigger "ALREADY_COMPLETED" and no buckets.
     """
     plan = plan_for(program, status)
     done = completed_default_modules(program, records) if status == "ELIGIBLE" else []
-    limit = NO_FORM_AT_LEAST.get(str(program).lower(), 1)
+    limit = no_form_limit(program, curriculum_version)
     if done and len(done) >= limit:
         plan.form_trigger, plan.allowed_buckets = "ALREADY_COMPLETED", []
         plan.reason = (f"Completed {len(done)} default bucket modules "

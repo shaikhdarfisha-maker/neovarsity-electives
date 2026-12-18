@@ -179,8 +179,30 @@ def test_log_carries_form_trigger_and_buckets(registry):
     assert json.loads(rows["ready@x.com"]["evidence_json"])["buckets"]["default"] == "1"
 
 
-def test_dsml_form_is_sent_up_to_three_default_modules_and_skipped_at_four(registry):
-    ids = ["one", "two", "three", "four", "none", "base"]
+def test_dsml_no_form_threshold_is_curriculum_aware():
+    """Operator decision 2026-12-18: DSML no-form threshold = 1 for 2.0, 3 for 3.0."""
+    from modules.elective_buckets_v2 import no_form_limit, plan_with_history
+
+    assert no_form_limit("dsml", "2.0") == 1
+    assert no_form_limit("dsml", "3.0") == 3
+    assert no_form_limit("dsml", "") == 1          # unknown -> 2.0 rule
+    assert no_form_limit("academy", "2.0") == 1
+
+    two = rec(("MLOps", "completed"), ("Computer Vision", "completed"),
+              ("Neural Networks", "completed"))
+    three = rec(("MLOps", "completed"), ("Computer Vision", "completed"),
+                ("Neural Networks", "completed"), ("Natural Language Processing", "completed"))
+    # 2.0: two completed default modules already means no form.
+    assert plan_with_history("dsml", "ELIGIBLE", two, "2.0")[0].form_trigger == "ALREADY_COMPLETED"
+    # 3.0: two still gets the form; three is no form.
+    assert plan_with_history("dsml", "ELIGIBLE", two, "3.0")[0].form_trigger == "SEND_FORM"
+    assert plan_with_history("dsml", "ELIGIBLE", three, "3.0")[0].form_trigger == "ALREADY_COMPLETED"
+
+
+def test_dsml_2_0_no_form_once_any_default_module_done(registry):
+    # These synthetic learners detect as 2.0 (or undetermined -> 2.0 default),
+    # so the threshold is 1: completing ANY default-bucket module -> no form.
+    ids = ["one", "two", "three", "none", "base"]
     learners = [learner(f"{i}@x.com", program="dsml") for i in ids]
     base = ("MLOps", "completed")
     records = {
@@ -189,19 +211,17 @@ def test_dsml_form_is_sent_up_to_three_default_modules_and_skipped_at_four(regis
         "two@x.com": rec(base, ("Computer Vision", "completed"), ("Domain Analytics", "completed")),
         "three@x.com": rec(base, ("Computer Vision", "completed"), ("Domain Analytics", "completed"),
                            ("Neural Networks", "completed")),
-        "four@x.com": rec(base, ("Computer Vision", "completed"), ("Domain Analytics", "completed"),
-                          ("Neural Networks", "completed"), ("Natural Language Processing", "completed")),
         "base@x.com": rec(base, ("MLOps", "completed")),
     }
     rows = {x["email"]: x for x in log.build_log_rows(
         learners, records, registry, run_id="r", processed_at=NOW, require_curriculum=False)}
-    for i in ("none", "one", "two", "three", "base"):
+    # 0 default modules done -> still gets the form
+    for i in ("none", "base"):
         assert rows[f"{i}@x.com"]["form_trigger"] == "SEND_FORM", i
-    assert rows["four@x.com"]["form_trigger"] == "ALREADY_COMPLETED"
-    assert rows["four@x.com"]["allowed_buckets"] == ""
-    assert len(json.loads(rows["four@x.com"]["evidence_json"])["default_bucket_completed"]) == 4
-    # the old base module alone never counts toward the three
-    assert "default_bucket_completed" not in json.loads(rows["base@x.com"]["evidence_json"])
+    # 1+ default modules done -> no form (2.0 threshold = 1)
+    for i in ("one", "two", "three"):
+        assert rows[f"{i}@x.com"]["form_trigger"] == "ALREADY_COMPLETED", i
+    assert rows["three@x.com"]["allowed_buckets"] == ""
 
 
 def test_academy_learner_with_default_bucket_done_gets_no_form(registry):
