@@ -196,6 +196,14 @@ def test_learner_missing_from_export_is_not_enrolled(registry):
     assert "not in the power bi export" in decision.result.reason.lower()
 
 
+def test_old_batch_is_too_old_for_electives(registry):
+    # Batch year <= 2022 -> no form, regardless of modules (checked up front).
+    assert v2(academy(current_batch="Academy Apr22 Beginner"), [], registry).result.status == "BATCH_TOO_OLD"
+    assert v2(dsml(current_batch="DSML Mar22 Advanced"), [], registry).result.status == "BATCH_TOO_OLD"
+    # 2023+ is within range -> not excluded by the batch rule
+    assert v2(academy(current_batch="Academy Mar23 Beginner"), [], registry).result.status != "BATCH_TOO_OLD"
+
+
 def test_nv_batch_is_checked_before_the_export(registry):
     learner = academy(current_batch="Nv academy Dec25 elective bucket C")
     assert v2(learner, None, registry).result.status == "IN_ELECTIVE_BATCH"

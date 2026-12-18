@@ -36,6 +36,8 @@ Known gaps, on purpose (later phases):
 
 from __future__ import annotations
 
+import os
+import re
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional
 
@@ -47,6 +49,18 @@ from modules.curriculum_identification import (
 from modules.elective_count import count_electives
 from modules.elective_engine import EligibilityResult, _normalise_program
 from modules.module_mapping import Registry, load_registry, normalise_name
+
+# Learners whose batch year is this or older are too old for electives -> no form
+# (operator decision 2026-12-18; default 2022). Override with ELECTIVE_BATCH_TOO_OLD_YEAR.
+BATCH_TOO_OLD_YEAR = int(os.getenv("ELECTIVE_BATCH_TOO_OLD_YEAR", "2022"))
+
+_BATCH_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
+
+
+def batch_year(batch: object) -> Optional[int]:
+    """Parse the 4-digit year from a batch name like 'DSML Apr22 Beginner' -> 2022."""
+    m = re.search(_BATCH_MONTH + r"\s*([0-9]{2})", str(batch or "").lower())
+    return 2000 + int(m.group(1)) if m else None
 
 COMPLETED = "completed"
 LOCKED = "locked"
@@ -177,6 +191,15 @@ def check_eligibility_v2(
         return Decision(_result(
             learner, program, "IN_ELECTIVE_BATCH",
             f"Already in an NV elective batch ({learner.get('current_batch')}).",
+        ))
+
+    # Too-old batch: learners from a batch year <= BATCH_TOO_OLD_YEAR are past the
+    # elective window — no form. (An unparseable batch year is left to proceed.)
+    year = batch_year(learner.get("current_batch"))
+    if year is not None and year <= BATCH_TOO_OLD_YEAR:
+        return Decision(_result(
+            learner, program, "BATCH_TOO_OLD",
+            f"Batch {learner.get('current_batch')!r} (year {year}) is too old for electives — no form.",
         ))
 
     if records is None:
