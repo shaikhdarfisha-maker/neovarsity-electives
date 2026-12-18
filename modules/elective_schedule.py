@@ -1,5 +1,5 @@
 """
-Daily decision engine for the Neovarsity elective 15-day response window.
+Daily decision engine for the Neovarsity elective 7-day response window.
 
 Given, per learner: when the form was sent (day 0), whether they have responded,
 whether they've already been shifted, their last-reminder date, and today's
@@ -7,7 +7,7 @@ date — decide exactly ONE action for today:
 
     SHIFT   - learner responded and hasn't been shifted yet -> resolve batch + V2 shift
     REMIND  - learner hasn't responded and a reminder is due today
-    CLOSE   - 15-day window elapsed with no response -> make NO change (default stays)
+    CLOSE   - 7-day window elapsed with no response -> make NO change (default stays)
     WAIT    - nothing to do today
     SKIP    - row can't be evaluated (missing/invalid form_sent_date) -> report
 
@@ -16,10 +16,10 @@ the flow. The daily runner calls decide()/plan_actions() and then performs the
 side effects (send email, do the V2 shift, update the Form Tracking tab).
 
 Rules (see project design):
-  - A NON-RESPONDER is NEVER shifted. On day 15 we CLOSE and leave the default
+  - A NON-RESPONDER is NEVER shifted. On day 7 we CLOSE and leave the default
     elective on the learner's dashboard untouched.
-  - Reminders go out ONLY on the milestone days in REMINDER_DAYS (day 7 and
-    day 14), self-healing across missed job runs.
+  - ONE reminder goes out, on the day in REMINDER_DAYS (day 4 = the 5th),
+    self-healing across missed job runs.
   - A response is honoured whenever detected (any day), unless the row is
     already in a terminal state.
 """
@@ -30,8 +30,11 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Optional
 
-WINDOW_DAYS = 15          # day 15 onward with no response -> CLOSE
-REMINDER_DAYS = (7, 14)   # reminders go out ONLY on these day-numbers
+# Cadence: form goes out on the 1st (day 0), one reminder on the 5th (day 4),
+# form closes at the end of the 7th — i.e. day 7 onward (the 8th) with no
+# response -> CLOSE. Day-numbers are offsets from form_sent_date.
+WINDOW_DAYS = 7           # day 7 onward with no response -> CLOSE (closed end of the 7th)
+REMINDER_DAYS = (4,)      # one reminder, on day 4 (the 5th)
 
 # Statuses that mean the learner is finished — no further action.
 # 'no_change' = responded but chose their default bucket (already on it).

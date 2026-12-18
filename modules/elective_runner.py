@@ -417,6 +417,21 @@ def run(
     print(format_plan(plan, intake=intake, today=today, dry_run=dry_run))
 
     invite = [p for p in plan if p.action == INVITE]
+
+    # MONTHLY BATCH: the initial form goes out only on the 1st of the month.
+    # On every other day we still process reminders / closes / shifts, but new
+    # invites are held — a learner who becomes eligible on the 10th is invited on
+    # the next 1st, not immediately. Override with ELECTIVE_INVITE_DAY_OF_MONTH.
+    # (The manual "Send initial invites" button, send_now(), is NOT gated — it is
+    # an explicit operator override.)
+    invite_day = int(os.getenv("ELECTIVE_INVITE_DAY_OF_MONTH", "1"))
+    if today.day != invite_day and invite:
+        print(
+            f"MONTHLY BATCH: holding {len(invite)} initial invite(s) — they go out "
+            f"on day {invite_day} of the month (today is day {today.day})."
+        )
+        invite = []
+
     remind = [p for p in plan if p.action == REMIND]
     close = [p for p in plan if p.action == CLOSE]
     shift_ready = [p for p in plan if p.action == SHIFT_READY]
