@@ -156,4 +156,4 @@ def test_required_curriculum_passes_when_clear(registry):
 def test_nv_batch_and_missing_export_come_before_curriculum(registry):
     nv = dict(LEARNER, current_batch="Nv academy Dec25 elective bucket C")
     assert check_eligibility_v2(nv, [], registry, require_curriculum=True).result.status == "IN_ELECTIVE_BATCH"
-    assert check_eligibility_v2(LEARNER, None, registry, require_curriculum=True).result.status == "NEEDS_REVIEW"
+    assert check_eligibility_v2(LEARNER, None, registry, require_curriculum=True).result.status == "NOT_ENROLLED"

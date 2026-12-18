@@ -65,8 +65,8 @@ def test_email_is_normalised_and_statuses(registry):
     rows = {r["email"]: r for r in make_rows(registry)}
     assert rows["ready@x.com"]["status"] == "ELIGIBLE"
     assert rows["late@x.com"]["status"] == "NOT_READY"
-    # learner missing from the export cannot be decided
-    assert rows["ghost@x.com"]["status"] == "NEEDS_REVIEW"
+    # learner missing from the export = no module activity -> NOT_ENROLLED
+    assert rows["ghost@x.com"]["status"] == "NOT_ENROLLED"
     assert rows["dsml@x.com"]["status"] == "ELIGIBLE"
 
 
@@ -80,10 +80,12 @@ def test_evidence_json_is_valid_and_has_reason(registry):
 def test_review_queue_and_summary(registry):
     rows = make_rows(registry)
     queue = log.needs_review(rows)
-    assert [r["email"] for r in queue] == ["ghost@x.com"]
+    # ghost is NOT_ENROLLED now, not a review case -> queue is empty
+    assert [r["email"] for r in queue] == []
     counts = log.summarise(rows)
     assert sum(counts.values()) == 4
-    assert counts["NEEDS_REVIEW"] == 1
+    assert counts.get("NEEDS_REVIEW", 0) == 0
+    assert counts["NOT_ENROLLED"] == 1
 
 
 def test_run_id_format():

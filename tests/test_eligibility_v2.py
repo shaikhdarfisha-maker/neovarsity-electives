@@ -189,10 +189,11 @@ def test_mlops_does_nothing_for_academy(registry):
 
 # ---------------------- fail closed and order ------------------------------
 
-def test_learner_missing_from_export_needs_review(registry):
+def test_learner_missing_from_export_is_not_enrolled(registry):
+    # No module data -> can't be eligible and nothing to review -> NOT_ENROLLED.
     decision = v2(academy(hld="completed", backend_capstone="completed"), None, registry)
-    assert decision.result.status == "NEEDS_REVIEW"
-    assert "not in the Power BI export" in decision.result.reason
+    assert decision.result.status == "NOT_ENROLLED"
+    assert "not in the power bi export" in decision.result.reason.lower()
 
 
 def test_nv_batch_is_checked_before_the_export(registry):
@@ -250,7 +251,7 @@ def test_compare_engines_reports_differences(registry):
     rows = {r["email"]: r for r in compare_engines([ok, gone], by_email, registry)}
     assert rows["ok@x.com"]["differs"] is False
     assert rows["gone@x.com"]["old_status"] == "ELIGIBLE"
-    assert rows["gone@x.com"]["new_status"] == "NEEDS_REVIEW"
+    assert rows["gone@x.com"]["new_status"] == "NOT_ENROLLED"
     assert rows["gone@x.com"]["differs"] is True
 
 

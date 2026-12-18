@@ -17,8 +17,10 @@ Rules (the final ones from the design doc, by program only):
            (2.0: MLOps, 3.0: Cloud & Data Analytics on AWS)
 
 Statuses reuse the existing vocabulary: ELIGIBLE, NOT_READY,
-COMPLETED_ELECTIVES, IN_ELECTIVE_BATCH, NEEDS_REVIEW. It fails closed: a learner
-missing from the export, or an unreadable elective count, goes to NEEDS_REVIEW.
+COMPLETED_ELECTIVES, IN_ELECTIVE_BATCH, NEEDS_REVIEW, NOT_ENROLLED. It fails
+closed on ambiguity: an unreadable curriculum/elective count goes to NEEDS_REVIEW.
+A learner missing from the export (no module activity yet) goes to NOT_ENROLLED —
+not eligible, not a review case; they re-enter normally once they start modules.
 
 Power BI module_status: "completed" = classes completed, "locked" = classes in
 progress. Only "completed" meets a requirement. "locked" is kept in the evidence
@@ -178,9 +180,13 @@ def check_eligibility_v2(
         ))
 
     if records is None:
+        # Not in the Power BI export = no module activity (e.g. enrolled but 0
+        # credits / not started). With no data they can't be eligible and there's
+        # nothing to review — classify NOT_ENROLLED (out of the review queue) so it
+        # doesn't drown real review cases. They re-enter normally once they start.
         return Decision(_result(
-            learner, program, "NEEDS_REVIEW",
-            "Learner is not in the Power BI export, so module history is unknown.",
+            learner, program, "NOT_ENROLLED",
+            "Not in the Power BI export (no module activity yet / not started).",
         ))
 
     reading = (identifier or default_identifier()).identify(records)
