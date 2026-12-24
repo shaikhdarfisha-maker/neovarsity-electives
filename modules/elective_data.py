@@ -77,16 +77,10 @@ def _get_learners_from_supabase(program: str) -> list[dict]:
     shape get_all_records() returns (the verbatim JSONB `data`). The caller
     (get_all_learners) still stamps _program, but we also set it here so a direct
     caller gets a complete record."""
-    from modules.supabase_client import get_client as _get_supabase_client
+    from modules.supabase_client import select_all
 
-    client = _get_supabase_client()
-    rows = (
-        client.table("learner_roster")
-        .select("data, program")
-        .eq("program", program)
-        .execute()
-        .data
-        or []
+    rows = select_all(  # paged (>1000 rows per program)
+        "learner_roster", "data, program", eq={"program": program}
     )
     return [{**(r.get("data") or {}), "_program": r.get("program", program)} for r in rows]
 

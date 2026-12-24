@@ -97,7 +97,8 @@ def _apply_updates_to_supabase(updates_by_email: dict[str, dict[str, str]]) -> d
         return {"updated": 0, "cells": 0, "missing": []}
 
     client = _get_supabase_client()
-    existing_rows = client.table("form_tracking").select("email").execute().data or []
+    from modules.supabase_client import select_all
+    existing_rows = select_all("form_tracking", "email")  # paged (>1000 rows)
     existing = {str(r.get("email") or "").strip().lower() for r in existing_rows}
 
     updated = 0
@@ -201,7 +202,8 @@ def _add_learners_to_supabase(emails) -> int:
         return 0
 
     client = _get_supabase_client()
-    existing_rows = client.table("form_tracking").select("email").execute().data or []
+    from modules.supabase_client import select_all
+    existing_rows = select_all("form_tracking", "email")  # paged (>1000 rows)
     existing = {str(r.get("email") or "").strip().lower() for r in existing_rows}
 
     today = date.today().isoformat()
@@ -276,7 +278,6 @@ def _get_tracking_rows_from_supabase() -> list[dict]:
     """Supabase form_tracking rows. Column names are the canonical field names,
     which shape_tracking_row() already accepts via its alias lists, so no
     remapping is needed here."""
-    from modules.supabase_client import get_client as _get_supabase_client
+    from modules.supabase_client import select_all
 
-    client = _get_supabase_client()
-    return client.table("form_tracking").select("*").execute().data or []
+    return select_all("form_tracking", "*")  # paged (>1000 rows)

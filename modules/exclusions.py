@@ -82,10 +82,9 @@ def get_excluded_emails() -> set[str]:
 
 def _get_excluded_from_supabase() -> set[str]:
     """Lower-cased emails from the excluded_emails table (graduated list)."""
-    from modules.supabase_client import get_client as _get_supabase_client
+    from modules.supabase_client import select_all
 
-    client = _get_supabase_client()
-    rows = client.table("excluded_emails").select("email").execute().data or []
+    rows = select_all("excluded_emails", "email")  # paged (>1000 rows)
     return {str(r.get("email") or "").strip().lower() for r in rows if r.get("email")}
 
 

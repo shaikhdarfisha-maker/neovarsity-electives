@@ -124,10 +124,10 @@ def _get_batches_with_modules_from_supabase() -> list[dict]:
     """Read `batches` + `batch_modules`; return the same shape
     _get_batches_with_modules_from_sheets() does.
     """
-    from modules.supabase_client import get_client as _get_supabase_client
+    from modules.supabase_client import get_client as _get_supabase_client, select_all
 
     client = _get_supabase_client()
-    batch_rows = client.table("batches").select("*").execute().data or []
+    batch_rows = select_all("batches", "*")  # paged for consistency (small table today)
     out: list[dict] = []
     for b in batch_rows:
         mod_rows = (

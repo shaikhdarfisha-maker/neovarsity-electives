@@ -312,10 +312,9 @@ def _get_batch_master_rows_from_supabase() -> list[dict]:
     _get_batch_master_rows_from_sheets() does, so _resolve_from_rows() and
     validate_rows() need zero changes regardless of which source is live.
     """
-    from modules.supabase_client import get_client as _get_supabase_client
+    from modules.supabase_client import select_all
 
-    client = _get_supabase_client()
-    rows = client.table("batches").select("*").execute().data or []
+    rows = select_all("batches", "*")  # paged for consistency (small table today)
     out: list[dict] = []
     for raw in rows:
         out.append({

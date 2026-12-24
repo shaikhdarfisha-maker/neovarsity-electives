@@ -73,3 +73,31 @@ def get_client():
 
     _client = create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
     return _client
+
+
+# PostgREST caps a single SELECT at 1000 rows by default. Any table that can
+# exceed that (form_tracking, learner_roster, excluded_emails) MUST be read with
+# paging or it silently truncates — a correctness bug, not just a perf issue.
+_PAGE = 1000
+
+
+def select_all(table: str, columns: str = "*", eq: dict | None = None) -> list[dict]:
+    """Read ALL rows of a table, paging past PostgREST's 1000-row cap.
+
+    `eq` is an optional {column: value} equality filter. Returns the full list of
+    row dicts. Use this instead of `client.table(t).select(...).execute()` for any
+    table that may hold more than 1000 rows.
+    """
+    client = get_client()
+    out: list[dict] = []
+    start = 0
+    while True:
+        q = client.table(table).select(columns)
+        for col, val in (eq or {}).items():
+            q = q.eq(col, val)
+        batch = q.range(start, start + _PAGE - 1).execute().data or []
+        out.extend(batch)
+        if len(batch) < _PAGE:
+            break
+        start += _PAGE
+    return out
