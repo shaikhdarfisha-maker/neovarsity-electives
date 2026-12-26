@@ -73,6 +73,16 @@ export function RunsIcon(p: IconProps) {
   );
 }
 
+export function MonthlyIcon(p: IconProps) {
+  return (
+    <svg {...base} className={p.className}>
+      <rect x="4" y="5" width="16" height="15" rx="2" />
+      <path d="M4 10h16" />
+      <path d="M8 3v4M16 3v4" />
+    </svg>
+  );
+}
+
 export function MenuIcon(p: IconProps) {
   return (
     <svg {...base} className={p.className}>
@@ -93,6 +103,7 @@ export function SignOutIcon(p: IconProps) {
 
 export const NAV_ICONS: Record<string, (p: IconProps) => ReactElement> = {
   overview: OverviewIcon,
+  monthly: MonthlyIcon,
   operations: OperationsIcon,
   review: ReviewIcon,
   batches: BatchesIcon,

@@ -9,6 +9,7 @@ export type NavItem = {
 /** Sidebar navigation, in display order (per the design spec). */
 export const NAV: NavItem[] = [
   { key: "overview", label: "Overview", href: "/overview" },
+  { key: "monthly", label: "Monthly", href: "/monthly" },
   { key: "operations", label: "Operations", href: "/operations" },
   { key: "review", label: "Review queue", href: "/review", badge: "review" },
   { key: "batches", label: "Batch Master", href: "/batches" },
