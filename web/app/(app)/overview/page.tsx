@@ -2,7 +2,8 @@ import Link from "next/link";
 import { PageHeader } from "@/components/PageHeader";
 import { StatCard, StatGrid } from "@/components/Stat";
 import Funnel from "@/components/Funnel";
-import { getOverviewData } from "@/lib/data/overview";
+import FilterBar from "@/components/FilterBar";
+import { getFilterOptions, getOverviewData } from "@/lib/data/overview";
 
 // Always read fresh from Supabase; never serve a stale cached render.
 export const dynamic = "force-dynamic";
@@ -12,7 +13,35 @@ const PROGRAM_LABELS: Record<string, string> = {
   dsml: "DSML",
 };
 
-export default async function OverviewPage() {
+// "" (blank curriculum_version) can't be a URL query value — FilterBar encodes
+// it as this token; decode it back here before it reaches getOverviewData.
+const BLANK_CURRICULUM_TOKEN = "none";
+
+function parseList(raw: string | undefined, dim: "program" | "track" | "curriculum"): string[] {
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((v) => v.trim())
+    .filter(Boolean)
+    .map((v) => (dim === "curriculum" && v === BLANK_CURRICULUM_TOKEN ? "" : v));
+}
+
+export default async function OverviewPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ program?: string; track?: string; curriculum?: string }>;
+}) {
+  const params = await searchParams;
+  const selected = {
+    programs: parseList(params.program, "program"),
+    tracks: parseList(params.track, "track"),
+    curricula: parseList(params.curriculum, "curriculum"),
+  };
+
+  const [options, data] = await Promise.all([
+    getFilterOptions(),
+    getOverviewData(selected),
+  ]);
   const {
     run,
     eligibleTotal,
@@ -23,7 +52,7 @@ export default async function OverviewPage() {
     funnel,
     statusCounts,
     reminders,
-  } = await getOverviewData();
+  } = data;
 
   return (
     <>
@@ -34,6 +63,8 @@ export default async function OverviewPage() {
 
       {run ? (
         <div className="space-y-5">
+          <FilterBar options={options} selected={selected} />
+
           {run.needs_review > 0 ? (
             <Link
               href="/review"

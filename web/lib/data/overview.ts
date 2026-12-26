@@ -27,6 +27,29 @@ export type RunMeta = {
 
 export type ProgramCount = { program: string; count: number };
 
+/** Selected filter values per dimension. Empty/absent array = no restriction
+ * on that dimension. Values are the raw eligibility_log strings (program:
+ * "academy"/"dsml", track: "Beg"/"Intermediate"/"Advanced"/"Int/Adv",
+ * curriculum: "2.0"/"3.0"/"UNDETERMINED"/"" for not-applicable). */
+export type OverviewFilters = {
+  programs?: string[];
+  tracks?: string[];
+  curricula?: string[];
+};
+
+export type ValueCount = { value: string; count: number };
+
+/** Every distinct value each filter dimension can take, from the latest run's
+ * full eligibility_log (not just ELIGIBLE rows) — drives the Filter panel's
+ * checkbox lists. Counts are UNFILTERED, so the panel never shrinks as you
+ * narrow down (a filter dimension's own options stay stable while you filter
+ * on other dimensions). */
+export type FilterOptions = {
+  programs: ValueCount[];
+  tracks: ValueCount[];
+  curricula: ValueCount[];
+};
+
 export type OverviewData = {
   run: RunMeta | null;
   eligibleTotal: number;
@@ -114,8 +137,51 @@ function normaliseRun(row: any): RunMeta {
   };
 }
 
-/** Everything the Overview screen needs, degrading to empty state on any gap. */
-export async function getOverviewData(): Promise<OverviewData> {
+/** Distinct filter values (program/track/curriculum) for the latest run, with
+ * unfiltered counts, to populate the Filter panel. Empty arrays if no run. */
+export async function getFilterOptions(): Promise<FilterOptions> {
+  const empty: FilterOptions = { programs: [], tracks: [], curricula: [] };
+  try {
+    const supabase = await createClient();
+    const run = await getLatestRunMeta();
+    if (!run?.run_id) return empty;
+
+    const rows = await fetchAll<{
+      program: string | null;
+      track: string | null;
+      curriculum_version: string | null;
+    }>(
+      (c) =>
+        c.from("eligibility_log").select("program, track, curriculum_version").eq("run_id", run.run_id),
+      supabase,
+    );
+
+    const tally = (pick: (r: (typeof rows)[number]) => string | null): ValueCount[] => {
+      const counts = new Map<string, number>();
+      for (const r of rows) {
+        const v = (pick(r) ?? "").trim();
+        counts.set(v, (counts.get(v) ?? 0) + 1);
+      }
+      return [...counts.entries()]
+        .map(([value, count]) => ({ value, count }))
+        .sort((a, b) => b.count - a.count);
+    };
+
+    return {
+      programs: tally((r) => r.program),
+      tracks: tally((r) => r.track),
+      curricula: tally((r) => r.curriculum_version),
+    };
+  } catch {
+    return empty;
+  }
+}
+
+/** Everything the Overview screen needs, degrading to empty state on any gap.
+ * `filters` scopes the eligible-learner breakdown AND the Form Tracking
+ * funnel to the matching email set — see the filtering block below for why
+ * the funnel is untouched when no filter is active. */
+export async function getOverviewData(filters?: OverviewFilters): Promise<OverviewData> {
   const empty: OverviewData = {
     run: null,
     eligibleTotal: 0,
@@ -133,19 +199,64 @@ export async function getOverviewData(): Promise<OverviewData> {
     const supabase = await createClient();
     const run = await getLatestRunMeta();
 
-    const tracking = await fetchAll<{
-      email: string;
-      status: string | null;
-      form_sent_date: string | null;
-      reminder_count: string | null;
-      last_reminder_date: string | null;
-    }>(
-      (c) =>
-        c
-          .from("form_tracking")
-          .select("email, status, form_sent_date, reminder_count, last_reminder_date"),
-      supabase,
+    const [tracking, logRows] = await Promise.all([
+      fetchAll<{
+        email: string;
+        status: string | null;
+        form_sent_date: string | null;
+        reminder_count: string | null;
+        last_reminder_date: string | null;
+      }>(
+        (c) =>
+          c
+            .from("form_tracking")
+            .select("email, status, form_sent_date, reminder_count, last_reminder_date"),
+        supabase,
+      ),
+      run?.run_id
+        ? fetchAll<{
+            email: string;
+            program: string | null;
+            track: string | null;
+            curriculum_version: string | null;
+            status: string | null;
+            form_trigger: string | null;
+          }>(
+            (c) =>
+              c
+                .from("eligibility_log")
+                .select("email, program, track, curriculum_version, status, form_trigger")
+                .eq("run_id", run.run_id),
+            supabase,
+          )
+        : Promise.resolve([]),
+    ]);
+
+    // Apply the Program / Track / Curriculum filters to the run's rows (OR
+    // within a dimension, AND across dimensions; an empty/absent dimension
+    // imposes no restriction). This is the one place filtering happens — every
+    // number below derives from filteredRows / filteredEmails.
+    const want = (list: string[] | undefined) =>
+      list && list.length ? new Set(list) : null;
+    const wantPrograms = want(filters?.programs);
+    const wantTracks = want(filters?.tracks);
+    const wantCurricula = want(filters?.curricula);
+    const filterActive = !!(wantPrograms || wantTracks || wantCurricula);
+
+    const filteredRows = logRows.filter(
+      (r) =>
+        (!wantPrograms || wantPrograms.has((r.program ?? "").trim())) &&
+        (!wantTracks || wantTracks.has((r.track ?? "").trim())) &&
+        (!wantCurricula || wantCurricula.has((r.curriculum_version ?? "").trim())),
     );
+    const filteredEmails = new Set(filteredRows.map((r) => norm(r.email)));
+
+    // Form Tracking has no program/track/curriculum of its own — scope it to
+    // the filtered run's emails ONLY when a filter is active, so unfiltered
+    // behaviour (today's numbers) is byte-for-byte unchanged.
+    const trackingScoped = filterActive
+      ? tracking.filter((t) => filteredEmails.has(norm(t.email)))
+      : tracking;
 
     // A learner needs NO (further) form if the operators have closed them out
     // (a terminal status like no_change / closed / shifted — e.g. "already
@@ -157,7 +268,7 @@ export async function getOverviewData(): Promise<OverviewData> {
     let awaitingInWindow = 0;
     let closedNoResponse = 0;
     const byStatus: Record<string, number> = {};
-    for (const t of tracking) {
+    for (const t of trackingScoped) {
       const email = norm(t.email);
       const st = (t.status ?? "").trim().toLowerCase();
       byStatus[st] = (byStatus[st] ?? 0) + 1;
@@ -175,42 +286,28 @@ export async function getOverviewData(): Promise<OverviewData> {
       }
     }
 
-    // Split the latest run's ELIGIBLE learners into "form needed" (still to send)
+    // Split the (filtered) ELIGIBLE learners into "form needed" (still to send)
     // vs "no form needed" (already handled), by program.
     const formNeededByProgram = new Map<string, number>();
     const noFormByProgram = new Map<string, number>();
     let eligibleTotal = 0;
     let formNeededTotal = 0;
     let noFormNeededTotal = 0;
-    if (run?.run_id) {
-      const eligibleRows = await fetchAll<{
-        email: string;
-        program: string | null;
-        form_trigger: string | null;
-      }>(
-        (c) =>
-          c
-            .from("eligibility_log")
-            .select("email, program, form_trigger")
-            .eq("run_id", run.run_id)
-            .eq("status", "ELIGIBLE"),
-        supabase,
-      );
-      for (const row of eligibleRows) {
-        const program = (row.program || "unknown").toLowerCase();
-        eligibleTotal += 1;
-        // No form if the engine already decided so (ALREADY_COMPLETED — the
-        // curriculum-aware default-bucket rule), or the learner was already sent
-        // one / closed out in Form Tracking.
-        const engineNoForm =
-          (row.form_trigger ?? "").trim().toUpperCase() === "ALREADY_COMPLETED";
-        if (engineNoForm || noForm.has(norm(row.email))) {
-          noFormByProgram.set(program, (noFormByProgram.get(program) ?? 0) + 1);
-          noFormNeededTotal += 1;
-        } else {
-          formNeededByProgram.set(program, (formNeededByProgram.get(program) ?? 0) + 1);
-          formNeededTotal += 1;
-        }
+    for (const row of filteredRows) {
+      if ((row.status ?? "").trim().toUpperCase() !== "ELIGIBLE") continue;
+      const program = (row.program || "unknown").toLowerCase();
+      eligibleTotal += 1;
+      // No form if the engine already decided so (ALREADY_COMPLETED — the
+      // curriculum-aware default-bucket rule), or the learner was already sent
+      // one / closed out in Form Tracking.
+      const engineNoForm =
+        (row.form_trigger ?? "").trim().toUpperCase() === "ALREADY_COMPLETED";
+      if (engineNoForm || noForm.has(norm(row.email))) {
+        noFormByProgram.set(program, (noFormByProgram.get(program) ?? 0) + 1);
+        noFormNeededTotal += 1;
+      } else {
+        formNeededByProgram.set(program, (formNeededByProgram.get(program) ?? 0) + 1);
+        formNeededTotal += 1;
       }
     }
     const toSorted = (m: Map<string, number>): ProgramCount[] =>
@@ -218,11 +315,17 @@ export async function getOverviewData(): Promise<OverviewData> {
         .map(([program, count]) => ({ program, count }))
         .sort((a, b) => b.count - a.count);
 
-    const statusCounts = run
-      ? Object.entries(run.status_counts)
-          .map(([status, count]) => ({ status, count }))
-          .sort((a, b) => b.count - a.count)
-      : [];
+    // Tallied from filteredRows rather than run.status_counts (which is
+    // precomputed, unfiltered JSON) — verified identical to run.status_counts
+    // when no filter is active, and the only way to get a filtered breakdown.
+    const statusTally = new Map<string, number>();
+    for (const row of filteredRows) {
+      const st = (row.status ?? "").trim();
+      if (st) statusTally.set(st, (statusTally.get(st) ?? 0) + 1);
+    }
+    const statusCounts = [...statusTally.entries()]
+      .map(([status, count]) => ({ status, count }))
+      .sort((a, b) => b.count - a.count);
 
     const s = (k: string) => byStatus[k] ?? 0;
     const funnel = {
@@ -243,7 +346,7 @@ export async function getOverviewData(): Promise<OverviewData> {
       noFormNeededTotal,
       funnel,
       statusCounts,
-      tracking: { tracked: tracking.length, open, remindedOnce },
+      tracking: { tracked: trackingScoped.length, open, remindedOnce },
       reminders: { awaitingInWindow, reminded: remindedOnce, closedNoResponse },
     };
   } catch {
