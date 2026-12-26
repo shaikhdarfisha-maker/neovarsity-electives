@@ -29,12 +29,14 @@ export async function getBatches(): Promise<BatchRow[]> {
   if (!isConfigured()) return [];
   try {
     const supabase = await createClient();
+    // Sort client-side, not via chained .order() calls — every other reader in
+    // this app sorts in JS after a plain .select() (see lib/data/operations.ts);
+    // this is the one query that didn't, and chaining .order() three times is a
+    // known trigger for a supabase-js/postgrest-js query-builder bug on some
+    // versions ("Cannot read properties of undefined (reading 'map')").
     const { data: batches, error } = await supabase
       .from("batches")
-      .select("id, program, track, intake, bucket, batch_name, status, notes")
-      .order("program")
-      .order("intake")
-      .order("bucket");
+      .select("id, program, track, intake, bucket, batch_name, status, notes");
     if (error || !batches) return [];
 
     const ids = batches.map((b: any) => b.id);
@@ -43,8 +45,7 @@ export async function getBatches(): Promise<BatchRow[]> {
       const { data: mods } = await supabase
         .from("batch_modules")
         .select("batch_id, module_name, start_date, end_date, sort_order")
-        .in("batch_id", ids)
-        .order("sort_order");
+        .in("batch_id", ids);
       for (const m of mods ?? []) {
         const list = modulesByBatch.get(m.batch_id) ?? [];
         list.push({
@@ -55,9 +56,12 @@ export async function getBatches(): Promise<BatchRow[]> {
         });
         modulesByBatch.set(m.batch_id, list);
       }
+      for (const list of modulesByBatch.values()) {
+        list.sort((a, b) => a.sort_order - b.sort_order);
+      }
     }
 
-    return batches.map((b: any) => ({
+    const rows = batches.map((b: any) => ({
       id: b.id,
       program: b.program ?? "",
       track: b.track ?? "",
@@ -68,6 +72,13 @@ export async function getBatches(): Promise<BatchRow[]> {
       notes: b.notes ?? "",
       modules: modulesByBatch.get(b.id) ?? [],
     }));
+    rows.sort(
+      (a, b) =>
+        a.program.localeCompare(b.program) ||
+        a.intake.localeCompare(b.intake) ||
+        a.bucket.localeCompare(b.bucket),
+    );
+    return rows;
   } catch {
     return [];
   }
